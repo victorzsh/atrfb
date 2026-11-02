@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { aPlanejar, atrasada, colocar, encaixar, hoje, horarios, plano, replanejar, simularFolgas, somarDias } from './logica';
+import { aPlanejar, atrasada, colocar, encaixar, hoje, horarios, plano, replanejar, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
   return { key: `1:${n}`, trilha: 1, num: n, disciplina: 'PORTUGUÊS', descricao: '', chMin: 90, feita: false, data: null, chEfetivaMin: null, questoes: null, acertos: null, row: n, ...extra };
@@ -157,4 +157,21 @@ describe('vistas da semana', () => {
     expect(d.tarefas[1].plano).toBe(ter);
     expect(simularFolgas(d, ['2026-11-01'], null, seg)).toBeNull();
   });
+});
+
+test('revisão aponta para a última teoria da mesma disciplina', () => {
+  const todas = [
+    tarefa(1, { descricao: 'Estudo da Teoria do Capítulo “Ortografia”.' }),
+    tarefa(2, { disciplina: 'DIREITO TRIBUTÁRIO', descricao: 'Estudo/Revisão do Capítulo “Conceito de tributos” - toda a teoria.' }),
+    tarefa(3, { descricao: 'Estudo da Teoria do Capítulo “Classes”.' }),
+    tarefa(4, { disciplina: 'DIREITO TRIBUTÁRIO', descricao: 'Revisão do Capítulo “Conceito de tributos” e resolução de questões.' }),
+    tarefa(5, { descricao: 'Revisão do Capítulo “Classes” e resolução de 30 questões.' }),
+    tarefa(6, { num: null, key: '1:EXTRA', disciplina: 'LIMPE OS ERROS', descricao: 'Revisão das questões erradas da Trilha.' }),
+  ];
+  expect(todas.map(tipoTarefa)).toEqual(['teoria', 'misto', 'teoria', 'revisao', 'revisao', 'revisao']);
+  expect(teoriaRevisada(todas, todas[3])?.num).toBe(2);
+  expect(teoriaRevisada(todas, todas[4])?.num).toBe(3);
+  expect(teoriaRevisada(todas, todas[5])).toBeNull();
+  expect(revisoesDe(todas, todas[2]).map((t) => t.num)).toEqual([5]);
+  expect(revisoesDe(todas, todas[0])).toEqual([]);
 });

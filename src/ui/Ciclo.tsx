@@ -1,10 +1,14 @@
 import { useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import { sigla } from '../data/config';
-import { dataCurta, deIso, fmtMin, nomeDisciplina, ordenadas, pct, rotulo, tarefa, trilhas } from '../data/logica';
+import { dataCurta, deIso, fmtMin, nomeDisciplina, ordenadas, pct, revisoesDe, rotulo, tarefa, teoriaRevisada, tipoTarefa, trilhas } from '../data/logica';
+import type { Tipo } from '../data/logica';
 import { comecar } from './Agora';
 import { Shell } from './Shell';
 import { link } from './rota';
+
+const CLASSE: Record<Tipo, string> = { teoria: '', revisao: 'rev', misto: 'misto' };
+const NOME: Record<Tipo, string> = { teoria: 'teoria', revisao: 'revisão', misto: 'estudo + revisão' };
 
 export function Ciclo({ sel }: { sel?: string }) {
   const d = useDados();
@@ -12,7 +16,11 @@ export function Ciclo({ sel }: { sel?: string }) {
   const todas = ordenadas(d);
   const atual = d.sessao?.tarefaKey ?? todas.find((t) => !t.feita)?.key;
   const [escolhida, setEscolhida] = useState(sel ?? atual ?? todas[0]?.key);
+  const [filtro, setFiltro] = useState<'tudo' | 'teoria' | 'revisao'>('tudo');
   const t = escolhida ? tarefa(d, escolhida) : undefined;
+  const revisada = t ? teoriaRevisada(todas, t) : null;
+  const revisoes = t ? revisoesDe(todas, t) : [];
+  const pares = new Set([revisada?.key, ...revisoes.map((x) => x.key)]);
 
   const feitas = todas.filter((x) => x.feita);
   const proposta = todas.reduce((s, x) => s + x.chMin, 0);
@@ -31,6 +39,15 @@ export function Ciclo({ sel }: { sel?: string }) {
           </div>
         </section>
 
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 24px' }}>
+          <div className="grupo-seg mono" role="group" aria-label="Mostrar">
+            {([['tudo', 'Tudo'], ['teoria', 'Só teoria'], ['revisao', 'Só revisões']] as const).map(([k, nome]) => (
+              <button key={k} type="button" className={filtro === k ? 'on' : ''} aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{nome}</button>
+            ))}
+          </div>
+          <span className="mono muted" style={{ fontSize: 11 }}>Clique numa revisão para ver a teoria que ela revisa, ou numa teoria para ver as revisões dela.</span>
+        </div>
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {trilhas(d).map((n) => {
             const ts = todas.filter((x) => x.trilha === n);
@@ -40,26 +57,50 @@ export function Ciclo({ sel }: { sel?: string }) {
                 <span style={{ fontSize: 15, fontWeight: 500 }}>Trilha {n}</span>
                 <span className="ciclo-tiles" style={{ ['--n' as string]: normais + (ts.length > normais ? 2 : 0) }}>
                   {ts.map((x) => {
-                    const cls = [x.feita ? 'feito' : x.key === atual ? 'agora' : '', x.key === escolhida ? 'sel' : '', x.num === null ? 'extra' : ''].join(' ');
+                    const tipo = tipoTarefa(x);
+                    const apagada = (filtro === 'teoria' && tipo === 'revisao') || (filtro === 'revisao' && tipo === 'teoria');
+                    const cls = [x.feita ? 'feito' : x.key === atual ? 'agora' : '', x.key === escolhida ? 'sel' : pares.has(x.key) ? 'par' : '', x.num === null ? 'extra' : '', CLASSE[tipo], apagada ? 'apagada' : ''].join(' ');
                     return (
-                      <button key={x.key} type="button" className={`tile ${cls}`} title={`${rotulo(x)} · ${nomeDisciplina(d, x)}`} aria-label={`${rotulo(x)}, ${nomeDisciplina(d, x)}${x.feita ? ', feita' : ''}`} onClick={() => setEscolhida(x.key)}>
+                      <button key={x.key} type="button" className={`tile ${cls}`} title={`${rotulo(x)} · ${nomeDisciplina(d, x)} · ${NOME[tipo]}`} aria-label={`${rotulo(x)}, ${nomeDisciplina(d, x)}, ${NOME[tipo]}${x.feita ? ', feita' : ''}`} onClick={() => setEscolhida(x.key)}>
                         {sigla(x.disciplina)}
                       </button>
                     );
                   })}
                 </span>
-                <span className="mono" style={{ textAlign: 'right', fontSize: 12 }}>{ts.filter((x) => x.feita).length}/{ts.length}</span>
+                <span className="mono" style={{ textAlign: 'right', fontSize: 12, lineHeight: 1.5 }}>{ts.filter((x) => x.feita).length}/{ts.length}<br /><span className="muted" style={{ fontSize: 10.5 }}>{ts.filter((x) => tipoTarefa(x) !== 'teoria').length} de revisão</span></span>
               </div>
             );
           })}
+        </div>
+
+        <div className="mono" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px 24px', alignItems: 'center', fontSize: 11, color: 'var(--text2)' }}>
+          {([['', 'teoria'], ['rev', 'revisão'], ['misto', 'estudo + revisão'], ['feito', 'teoria feita'], ['rev feito', 'revisão feita']] as const).map(([c, nome]) => (
+            <span key={nome} style={{ display: 'flex', alignItems: 'center', gap: 8 }}><span className={`tile tile-amostra ${c}`} aria-hidden="true" />{nome}</span>
+          ))}
         </div>
 
         {t && (
           <section aria-label="Tarefa selecionada" style={{ display: 'flex', flexWrap: 'wrap', gap: '16px 48px', alignItems: 'flex-start', borderTop: '2px solid var(--ink)', paddingTop: 20 }}>
             <span className="mono" style={{ fontSize: 13, width: 120 }}>{rotulo(t)}<br /><span className="muted">Trilha {t.trilha}</span></span>
             <div style={{ flex: '1 1 480px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <span style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-.02em' }}>{nomeDisciplina(d, t)}</span>
+              <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
+                <span style={{ fontSize: 24, fontWeight: 600, letterSpacing: '-.02em' }}>{nomeDisciplina(d, t)}</span>
+                <span className={`chip-tipo ${tipoTarefa(t) === 'teoria' ? '' : 'rev'}`}>{t.num === null ? 'REVISÃO DOS ERROS' : NOME[tipoTarefa(t)].toUpperCase()}</span>
+              </span>
               <span style={{ fontSize: 15, lineHeight: 1.5, color: 'var(--text2)', maxWidth: 760 }}>{t.descricao}</span>
+              {revisada && (
+                <button type="button" className="ponte" onClick={() => setEscolhida(revisada.key)}>
+                  revisa {rotulo(revisada)} · Trilha {revisada.trilha} · {revisada.feita ? 'feita' : 'pendente'}
+                </button>
+              )}
+              {revisoes.length > 0 && (
+                <span className="mono" style={{ fontSize: 12, color: 'var(--rev)', display: 'flex', flexWrap: 'wrap', gap: '4px 12px' }}>
+                  {revisoes.length > 1 ? `${revisoes.length} revisões desta teoria:` : 'revisão desta teoria:'}
+                  {revisoes.map((x) => (
+                    <button key={x.key} type="button" className="ponte" onClick={() => setEscolhida(x.key)}>{rotulo(x)} · Trilha {x.trilha}{x.feita ? ' · feita' : ''}</button>
+                  ))}
+                </span>
+              )}
               {t.feita && (
                 <span className="mono" style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
                   feita{t.data ? ` em ${dataCurta(t.data)} ${deIso(t.data).getFullYear()}` : ''}

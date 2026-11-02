@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useLoja } from '../data/store';
 import { link } from './rota';
 
-export type Secao = 'agora' | 'semana' | 'ciclo' | 'mapa' | 'analytics' | 'dados';
+export type Secao = 'agora' | 'semana' | 'ciclo' | 'mapa' | 'analytics' | 'planilha' | 'dados';
 
 const MENU: [Secao, string, string][] = [
   ['agora', 'Agora', ''],
@@ -10,6 +10,7 @@ const MENU: [Secao, string, string][] = [
   ['ciclo', 'Ciclo', 'ciclo'],
   ['mapa', 'Mapa', 'mapa'],
   ['analytics', 'Analytics', 'analytics'],
+  ['planilha', 'Planilha', 'planilha'],
   ['dados', 'Dados', 'dados'],
 ];
 

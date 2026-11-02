@@ -18,6 +18,8 @@ export interface Pasta {
   zip: JSZip;
   abas: Map<string, Aba>; // pelo nome da aba
   workbook: Document;
+  estilos: Document | null;
+  formatados: Map<string, number>; // "estilo:formato" -> estilo novo
 }
 
 const parser = () => new DOMParser();
@@ -98,7 +100,9 @@ export async function abrir(buf: ArrayBuffer | Uint8Array): Promise<Pasta> {
     }
     abas.set(s.getAttribute('name') ?? caminho, { caminho, doc, celulas });
   }
-  return { zip, abas, workbook };
+  const st = zip.file('xl/styles.xml');
+  const estilos = st ? parser().parseFromString(await st.async('string'), 'application/xml') : null;
+  return { zip, abas, workbook, estilos, formatados: new Map() };
 }
 
 export function acharAba(p: Pasta, prefixo: string): Aba {
@@ -167,6 +171,29 @@ export function escrever(aba: Aba, ref: string, valor: string | number | null) {
   aba.celulas.set(ref, { valor, formula: null });
 }
 
+// Dá a uma célula um formato de número (ex.: 14 = data) sem perder o resto
+// do estilo dela: copia o estilo com o formato novo.
+export function formatar(p: Pasta, aba: Aba, ref: string, numFmtId: number) {
+  const xfs = p.estilos?.getElementsByTagName('cellXfs')[0];
+  const cel = Array.from(aba.doc.getElementsByTagName('c')).find((c) => c.getAttribute('r') === ref);
+  if (!xfs || !cel) return;
+  const s = cel.getAttribute('s') ?? '0';
+  const lista = filhos(xfs, 'xf');
+  if (lista[Number(s)]?.getAttribute('numFmtId') === String(numFmtId)) return;
+  const chave = `${s}:${numFmtId}`;
+  let novo = p.formatados.get(chave);
+  if (novo === undefined) {
+    const xf = (lista[Number(s)] ?? lista[0]).cloneNode(true) as Element;
+    xf.setAttribute('numFmtId', String(numFmtId));
+    xf.setAttribute('applyNumberFormat', '1');
+    xfs.appendChild(xf);
+    novo = lista.length;
+    xfs.setAttribute('count', String(novo + 1));
+    p.formatados.set(chave, novo);
+  }
+  cel.setAttribute('s', String(novo));
+}
+
 export async function gerar(p: Pasta): Promise<Uint8Array> {
   const s = new XMLSerializer();
   // Pede ao Excel/Sheets para recalcular as fórmulas ao abrir.
@@ -179,5 +206,6 @@ export async function gerar(p: Pasta): Promise<Uint8Array> {
   calc.setAttribute('fullCalcOnLoad', '1');
   p.zip.file('xl/workbook.xml', s.serializeToString(wb));
   for (const aba of p.abas.values()) p.zip.file(aba.caminho, s.serializeToString(aba.doc));
+  if (p.estilos && p.formatados.size) p.zip.file('xl/styles.xml', s.serializeToString(p.estilos));
   return p.zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }

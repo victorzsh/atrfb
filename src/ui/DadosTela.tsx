@@ -3,18 +3,11 @@ import { useLoja } from '../data/store';
 import type { Dados } from '../data/model';
 import type { Versao } from '../data/github';
 import { exportarPlanilha } from '../xlsx/planilha';
+import { baixar } from './baixar';
 import { SENHA_MINIMA } from '../data/seguranca';
 import { Shell } from './Shell';
 import { link } from './rota';
 
-function baixar(nome: string, conteudo: BlobPart, tipo: string) {
-  const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = nome;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function quando(iso: string): string {
   const d = new Date(iso);

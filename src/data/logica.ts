@@ -118,6 +118,33 @@ export function ehRevisao(t: Tarefa): boolean {
   return /revis/i.test(t.descricao);
 }
 
+// "Estudo/Revisão do Capítulo…" é teoria e revisão na mesma tarefa; o EXTRA
+// (limpe os erros) é revisão das questões erradas da trilha.
+export type Tipo = 'teoria' | 'revisao' | 'misto';
+
+export function tipoTarefa(t: Tarefa): Tipo {
+  if (t.num === null) return 'revisao';
+  if (/^\s*estudo\s*\/\s*revis/i.test(t.descricao)) return 'misto';
+  return ehRevisao(t) ? 'revisao' : 'teoria';
+}
+
+// A teoria que uma revisão revisa: a última tarefa da mesma disciplina, antes
+// dela no ciclo, que não seja revisão. `todas` vem de ordenadas().
+export function teoriaRevisada(todas: Tarefa[], t: Tarefa): Tarefa | null {
+  if (t.num === null || tipoTarefa(t) !== 'revisao') return null;
+  const disc = normalizar(t.disciplina);
+  for (let i = todas.indexOf(t) - 1; i >= 0; i--) {
+    const x = todas[i];
+    if (normalizar(x.disciplina) === disc && tipoTarefa(x) !== 'revisao') return x;
+  }
+  return null;
+}
+
+export function revisoesDe(todas: Tarefa[], t: Tarefa): Tarefa[] {
+  if (tipoTarefa(t) === 'revisao') return [];
+  return todas.filter((x) => teoriaRevisada(todas, x) === t);
+}
+
 export function proximaAula(disc: Disciplina): number | null {
   return disc.aulas.find((a) => !a.tr)?.n ?? null;
 }
