@@ -203,6 +203,8 @@ export function gravarDigitado(d: { disciplinas: Disciplina[]; tarefas: Tarefa[]
     if (alvo.campo === 'data') t.data = valor as string | null;
     else if (alvo.campo === 'chEfetivaMin') t.chEfetivaMin = valor as number | null;
     else t[alvo.campo] = valor as number | null;
+    // Data ou tempo digitados na planilha valem mais que os trechos guardados.
+    if (alvo.campo === 'data' || alvo.campo === 'chEfetivaMin') t.estudos = null;
     // Como na leitura da planilha: qualquer coisa preenchida conta como feita.
     t.feita = t.data !== null || t.chEfetivaMin !== null || t.questoes !== null;
     return;

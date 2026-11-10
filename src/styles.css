@@ -131,6 +131,16 @@ button.q:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
 .campo-largo { width: 100%; text-align: left; font-family: var(--sans); font-size: 16px; height: 44px; }
 label.campo-rotulo { display: flex; flex-direction: column; gap: 6px; font-family: var(--mono); font-size: 11px; color: var(--muted); letter-spacing: .04em; }
 label.campo-rotulo .campo { width: 100%; text-align: left; color: var(--ink); }
+.trechos { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .9fr) 32px; gap: 6px 12px; align-items: end; }
+.trechos .campo { width: 100%; height: 44px; text-align: left; color: var(--ink); font-size: 15px; }
+.trechos .campo[aria-invalid="true"] { border-bottom-color: var(--erro); }
+.trechos .btn { padding: 0; height: 44px; font-size: 18px; }
+@media (max-width: 600px) {
+  .trechos { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .8fr) 20px; gap: 6px 6px; }
+  .trechos .campo { font-size: 13px; }
+  .trechos .campo::-webkit-calendar-picker-indicator { margin: 0; padding: 0; width: 11px; }
+}
+.noite input[type="date"], .noite input[type="time"], .papel.escuro input[type="date"], .papel.escuro input[type="time"] { color-scheme: dark; }
 .erro-txt { color: #E5484D; font-size: 14px; }
 .ok-txt { font-size: 14px; }
 
@@ -193,6 +203,7 @@ label.campo-rotulo .campo { width: 100%; text-align: left; color: var(--ink); }
 .semana { display: grid; grid-template-columns: repeat(7, minmax(140px, 1fr)); gap: 12px; min-width: 1040px; }
 .bloco { min-height: 84px; border: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-decoration: none; }
 .bloco.feito { background: var(--done); border-color: var(--done); color: var(--onDone); }
+.bloco.feito.parcial, .q.feito.parcial { border: 1px dashed var(--ink); box-shadow: inset 0 0 0 1px var(--bg); }
 .bloco.agora { background: var(--mark); border-color: #141414; color: #141414; }
 button.bloco { font: inherit; color: inherit; background: transparent; text-align: left; width: 100%; }
 .bloco.movel { cursor: grab; }
@@ -248,7 +259,7 @@ h2.sub { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .q.mudou { background: var(--previa); border: 1px dashed var(--ink); }
 
 .horario { display: grid; grid-template-columns: 40px repeat(7, minmax(112px, 1fr)); min-width: 860px; }
-.horario-cab { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 0 6px 8px; border-bottom: 1px solid var(--ink); }
+.horario-cab { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; padding: 0 6px 8px; border-bottom: 1px solid var(--ink); }
 .horario-hora { position: absolute; right: 8px; font-size: 10px; color: var(--faint); transform: translateY(-50%); }
 .horario-col { position: relative; border-left: 1px solid var(--line2); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--hachura) 6px 7px); }
 .horario-col.alvo { outline: 1px dashed var(--ink); outline-offset: -1px; }

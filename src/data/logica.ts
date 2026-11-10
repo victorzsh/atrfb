@@ -1,4 +1,4 @@
-import type { Dados, Disciplina, Intervalo, Parte, Tarefa } from './model';
+import type { Dados, Disciplina, Estudo, Intervalo, Parte, Sessao, Tarefa } from './model';
 import { normalizar } from './model';
 import type { Leitura } from '../xlsx/planilha';
 
@@ -156,18 +156,21 @@ export function plano(d: Dados, desde: string, ate: string): Map<string, TarefaN
   const dias = new Map<string, TarefaNoDia[]>();
   for (let x = desde; x <= ate; x = somarDias(x, 1)) dias.set(x, []);
   for (const t of ordenadas(d)) {
-    if (!t.feita && t.partes?.length) for (const p of pedacosNoDia(t, t.partes)) dias.get(p.plano!)?.push(p);
-    else {
-      const dia = t.feita ? t.data : t.plano;
-      if (dia) dias.get(dia)?.push(t);
-    }
+    // O que você estudou fica no dia e na hora em que estudou, mesmo que a tarefa não esteja concluída.
+    const es = estudosDe(t);
+    es.forEach((e, i) => dias.get(e.dia)?.push({ ...t, feita: true, data: e.dia, hora: e.hora, chEfetivaMin: t.estudos?.length ? e.min : t.chEfetivaMin, trecho: { i, n: es.length, parcial: !t.feita } }));
+    if (t.feita) continue;
+    // O que falta fica onde você planejou.
+    const ps = pedacos(t);
+    if (ps.length > 1) for (const p of pedacosNoDia(t, ps as Parte[])) dias.get(p.plano!)?.push(p);
+    else if (ps.length === 1) dias.get(ps[0].dia)?.push({ ...t, plano: ps[0].dia, hora: ps[0].hora, chMin: ps[0].min });
   }
   // Dentro do dia: primeiro as que têm horário, pela hora; depois as outras, na ordem da trilha.
   for (const ts of dias.values()) {
     const ordem = new Map(ts.map((t, i) => [t, i]));
     ts.sort((a, b) => {
-      const ha = !a.feita && a.hora ? minDe(a.hora) : Infinity;
-      const hb = !b.feita && b.hora ? minDe(b.hora) : Infinity;
+      const ha = a.hora ? minDe(a.hora) : Infinity;
+      const hb = b.hora ? minDe(b.hora) : Infinity;
       return ha - hb || ordem.get(a)! - ordem.get(b)!;
     });
   }
@@ -177,8 +180,10 @@ export function plano(d: Dados, desde: string, ate: string): Map<string, TarefaN
 // ---------- tarefa dividida ----------
 
 // Uma tarefa como aparece num dia: se foi dividida, cada pedaço vira uma
-// entrada com o dia, a hora e os minutos daquele pedaço.
-export type TarefaNoDia = Tarefa & { parte?: { i: number; n: number } };
+// entrada com o dia, a hora e os minutos daquele pedaço. Cada trecho em que
+// você estudou também vira uma entrada (feita, com os minutos do trecho);
+// `parcial` quando a tarefa ainda não foi concluída.
+export type TarefaNoDia = Tarefa & { parte?: { i: number; n: number }; trecho?: { i: number; n: number; parcial: boolean } };
 
 export function pedacosNoDia(t: Tarefa, partes: Parte[]): TarefaNoDia[] {
   if (partes.length < 2) return [{ ...t, plano: partes[0]?.dia ?? null, hora: partes[0]?.hora ?? null }];
@@ -187,13 +192,111 @@ export function pedacosNoDia(t: Tarefa, partes: Parte[]): TarefaNoDia[] {
 
 // Chave única do bloco na tela (uma tarefa dividida tem vários).
 export function chaveBloco(t: TarefaNoDia): string {
-  return t.parte ? `${t.key}#${t.parte.i}` : t.key;
+  return t.trecho ? `${t.key}@${t.trecho.i}` : t.parte ? `${t.key}#${t.parte.i}` : t.key;
 }
 
-// Onde cada pedaço pendente está: [dia, hora, minutos].
+// Onde cada pedaço pendente está: [dia, hora, minutos]. O que você já
+// estudou sai dos primeiros pedaços.
 function pedacos(t: Tarefa): { dia: string; hora: string | null; min: number }[] {
   if (t.feita || !t.plano) return [];
-  return t.partes?.length ? t.partes : [{ dia: t.plano, hora: t.hora ?? null, min: t.chMin }];
+  const base = t.partes?.length ? t.partes : [{ dia: t.plano, hora: t.hora ?? null, min: t.chMin }];
+  let feito = estudadoMin(t);
+  if (!feito) return base;
+  const out: { dia: string; hora: string | null; min: number }[] = [];
+  for (const p of base) {
+    const corta = Math.min(feito, p.min);
+    feito -= corta;
+    if (p.min > corta) out.push({ ...p, min: p.min - corta });
+  }
+  return out.length ? out : [{ ...base[base.length - 1], min: restanteMin(t) }];
+}
+
+// ---------- estudo real ----------
+
+// Quando você estudou a tarefa. Registro antigo (só data e tempo) vira um trecho sem hora.
+export function estudosDe(t: Tarefa): Estudo[] {
+  if (t.estudos?.length) return t.estudos;
+  if (t.feita && t.data) return [{ dia: t.data, hora: null, min: t.chEfetivaMin ?? 0 }];
+  return [];
+}
+
+export function estudadoMin(t: Tarefa): number {
+  return estudosDe(t).reduce((s, e) => s + e.min, 0);
+}
+
+// O que falta de uma tarefa que você já começou (nunca menos que um pedaço).
+export function restanteMin(t: Tarefa): number {
+  const e = estudadoMin(t);
+  return e ? Math.max(MIN_PEDACO, t.chMin - e) : t.chMin;
+}
+
+export function ordenarEstudos(es: Estudo[]): Estudo[] {
+  return [...es].sort((a, b) => (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : (a.hora ? minDe(a.hora) : -1) - (b.hora ? minDe(b.hora) : -1)));
+}
+
+// Minutos estudados em cada dia, somando todas as tarefas (concluídas ou não).
+export function minutosPorDia(d: Dados): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const t of d.tarefas) for (const e of estudosDe(t)) m.set(e.dia, (m.get(e.dia) ?? 0) + e.min);
+  return m;
+}
+
+// Pausas curtas (até 5 min) não quebram o trecho.
+const EMENDA_MS = 5 * 60_000;
+
+// Os trechos em que o cronômetro rodou, como estudo: um por período
+// contínuo, partido à meia-noite. Tempo de uma sessão antiga, de antes de
+// guardar os trechos, entra sem hora no dia de hoje.
+export function estudosDaSessao(s: Sessao, agora = Date.now()): Estudo[] {
+  const brutos = [...(s.trechos ?? [])];
+  if (s.rodandoDesde) brutos.push({ ini: s.rodandoDesde, fim: agora });
+  brutos.sort((a, b) => a.ini - b.ini);
+  const juntos: { ini: number; fim: number; ms: number }[] = [];
+  for (const b of brutos) {
+    if (b.fim <= b.ini) continue;
+    // Partido à meia-noite.
+    for (let ini = b.ini; ini < b.fim; ) {
+      const meia = new Date(ini);
+      meia.setHours(24, 0, 0, 0);
+      const fim = Math.min(b.fim, meia.getTime());
+      const u = juntos[juntos.length - 1];
+      if (u && ini - u.fim <= EMENDA_MS && isoLocal(new Date(u.ini)) === isoLocal(new Date(ini))) {
+        u.fim = fim;
+        u.ms += fim - ini;
+      } else juntos.push({ ini, fim, ms: fim - ini });
+      ini = fim;
+    }
+  }
+  const out: Estudo[] = [];
+  for (const j of juntos) {
+    const min = Math.round(j.ms / 60_000);
+    if (min < 1) continue;
+    const d = new Date(j.ini);
+    out.push({ dia: isoLocal(d), hora: hhmm(d.getHours() * 60 + d.getMinutes()), min });
+  }
+  const contado = brutos.reduce((x, b) => x + Math.max(0, b.fim - b.ini), 0) - (s.rodandoDesde ? agora - s.rodandoDesde : 0);
+  const semHora = Math.round((s.acumuladoMs - contado) / 60_000);
+  if (semHora >= 1) out.unshift({ dia: isoLocal(new Date(agora)), hora: null, min: semHora });
+  return ordenarEstudos(out);
+}
+
+// Grava o que a sessão marcou como estudo da tarefa, sem concluir nem
+// desconcluir. Usado ao trocar de tarefa no meio de uma sessão.
+export function guardarSessao(d: Dados, agora = Date.now()) {
+  const s = d.sessao;
+  if (!s) return;
+  const t = d.tarefas.find((x) => x.key === s.tarefaKey);
+  if (t) {
+    const novos = estudosDaSessao(s, agora);
+    if (novos.length) {
+      t.estudos = ordenarEstudos([...estudosDe(t), ...novos]);
+      if (t.feita) {
+        t.chEfetivaMin = estudadoMin(t);
+        t.data = t.estudos[t.estudos.length - 1].dia;
+      }
+    }
+  }
+  d.sessao = null;
 }
 
 // Último dia em que a tarefa pendente tem estudo.
@@ -307,12 +410,12 @@ export function encaixar(d: Dados, keys: string[], desde: string, agoraMin: numb
 
   let i = 0;
   let partes: Parte[] = [];
-  let resta = fila[0].chMin;
+  let resta = restanteMin(fila[0]);
   const fechar = () => {
     res.colocadas.push({ key: fila[i].key, dia: partes[0].dia, hora: partes[0].hora, partes });
     i++;
     partes = [];
-    resta = fila[i]?.chMin ?? 0;
+    resta = fila[i] ? restanteMin(fila[i]) : 0;
   };
   for (let dia = desde < h ? h : desde, n = 0; i < fila.length && n < 730; dia = somarDias(dia, 1), n++) {
     let vaos: Vao[] = intervalosDoDia(d, dia).map((x) => ({ ini: minDe(x.inicio), fim: minDe(x.fim) }));
@@ -431,7 +534,7 @@ export function juntar(atual: Dados | null, lida: Leitura): Dados {
   const tarefasAtuais = new Map(base.tarefas.map((t) => [t.key, t]));
   const tarefas = lida.tarefas.map((nova) => {
     const velha = tarefasAtuais.get(nova.key);
-    return velha ? { ...nova, feita: velha.feita, data: velha.data, chEfetivaMin: velha.chEfetivaMin, questoes: velha.questoes, acertos: velha.acertos, plano: velha.plano ?? null, hora: velha.hora ?? null, partes: velha.partes ?? null } : nova;
+    return velha ? { ...nova, feita: velha.feita, data: velha.data, chEfetivaMin: velha.chEfetivaMin, questoes: velha.questoes, acertos: velha.acertos, plano: velha.plano ?? null, hora: velha.hora ?? null, partes: velha.partes ?? null, estudos: velha.estudos ?? null } : nova;
   });
   // Tarefas que só existem no app (planilha antiga) continuam.
   for (const t of base.tarefas) if (!tarefas.some((x) => x.key === t.key)) tarefas.push(t);
@@ -446,7 +549,7 @@ export function trilhasNovas(atual: Dados | null, lida: Leitura): number[] {
 // ---------- semana: horário e simulação ----------
 
 export interface NoHorario {
-  t: Tarefa;
+  t: TarefaNoDia;
   ini: number; // minutos do dia
   fim: number;
 }
@@ -454,14 +557,14 @@ export interface NoHorario {
 // Onde cada tarefa do dia aparece na grade de horário: quem tem hora fica nela;
 // quem não tem (feitas e as soltas no dia) entra no primeiro vão livre a partir
 // do começo da agenda, na ordem do plano.
-export function horarios(d: Dados, dia: string, ts: Tarefa[]): NoHorario[] {
+export function horarios(d: Dados, dia: string, ts: TarefaNoDia[]): NoHorario[] {
   const dur = (t: Tarefa) => (t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin);
   const res: NoHorario[] = [];
-  for (const t of ts) if (!t.feita && t.hora) res.push({ t, ini: minDe(t.hora), fim: minDe(t.hora) + dur(t) });
+  for (const t of ts) if (t.hora) res.push({ t, ini: minDe(t.hora), fim: minDe(t.hora) + dur(t) });
   const jan = intervalosDoDia(d, dia);
   let cursor = jan.length ? minDe(jan[0].inicio) : 8 * 60;
   for (const t of ts) {
-    if (!t.feita && t.hora) continue;
+    if (t.hora) continue;
     for (let mudou = true; mudou; ) {
       mudou = false;
       for (const o of res) if (cursor < o.fim && cursor + dur(t) > o.ini) { cursor = o.fim; mudou = true; }

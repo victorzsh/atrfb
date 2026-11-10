@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Tarefa } from '../data/model';
-import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, fmtMin, hhmm, hoje, minDe, nomeDisciplina, plano, rotulo, segundaDaSemana, somarDias, trilhas } from '../data/logica';
+import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, fmtMin, hhmm, hoje, minDe, nomeDisciplina, plano, restanteMin, rotulo, segundaDaSemana, somarDias, trilhas } from '../data/logica';
 import { EditorAgenda, PainelEncaixe, PainelReplanejar } from './Agenda';
 import { Shell } from './Shell';
 import { type Ctx, type Vista, VistaFila, VistaHorario, VistaQuatro } from './SemanaVistas';
@@ -135,7 +135,7 @@ export function Semana() {
       title={t.descricao}
     >
       <span className="mono" style={{ fontSize: 11, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '2px 6px' }}>
-        <span style={{ whiteSpace: 'nowrap' }}>{t.hora && dia ? `${t.hora}–${hhmm(minDe(t.hora) + t.chMin)}` : `${rotulo(t)} · ${fmtMin(t.chMin)}`}</span>
+        <span style={{ whiteSpace: 'nowrap' }}>{t.hora && dia ? `${t.hora}–${hhmm(minDe(t.hora) + restanteMin(t))}` : `${rotulo(t)} · ${fmtMin(restanteMin(t))}`}</span>
         {t.hora && dia && <span style={{ whiteSpace: 'nowrap' }}>{rotulo(t)}</span>}
         {atrasada(t, h) && <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>atrasada</span>}
       </span>

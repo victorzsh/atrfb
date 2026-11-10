@@ -34,6 +34,14 @@ export interface Tarefa {
   plano?: string | null; // dia em que você colocou a tarefa na Semana (AAAA-MM-DD)
   hora?: string | null; // início no dia ("08:00"), quando encaixada na agenda
   partes?: Parte[] | null; // quando a tarefa foi dividida entre janelas ou dias; a primeira é plano/hora
+  estudos?: Estudo[] | null; // quando você estudou de fato (pode ser em vários dias, mesmo depois de concluída)
+}
+
+// Um trecho de estudo real: dia, hora de início (null = não sei) e minutos.
+export interface Estudo {
+  dia: string;
+  hora: string | null;
+  min: number;
 }
 
 // Um pedaço de uma tarefa dividida: continua no próximo horário livre.
@@ -53,6 +61,7 @@ export interface Sessao {
   tarefaKey: string;
   acumuladoMs: number;
   rodandoDesde: number | null;
+  trechos?: { ini: number; fim: number }[]; // cada vez que o cronômetro rodou (ms), para saber quando você estudou
 }
 
 export interface Nota {

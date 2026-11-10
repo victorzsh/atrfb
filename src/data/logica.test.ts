@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { aPlanejar, atrasada, colocar, encaixar, hoje, horarios, plano, replanejar, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa } from './logica';
+import { aPlanejar, atrasada, colocar, encaixar, estudosDaSessao, guardarSessao, hoje, horarios, minutosPorDia, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
   return { key: `1:${n}`, trilha: 1, num: n, disciplina: 'PORTUGUÊS', descricao: '', chMin: 90, feita: false, data: null, chEfetivaMin: null, questoes: null, acertos: null, row: n, ...extra };
@@ -174,4 +174,61 @@ test('revisão aponta para a última teoria da mesma disciplina', () => {
   expect(teoriaRevisada(todas, todas[5])).toBeNull();
   expect(revisoesDe(todas, todas[2]).map((t) => t.num)).toEqual([5]);
   expect(revisoesDe(todas, todas[0])).toEqual([]);
+});
+
+describe('estudo real (trechos)', () => {
+  const seg = '2026-11-09';
+  const ter = '2026-11-10';
+  const agenda = [[{ inicio: '08:00', fim: '11:00' }, { inicio: '14:00', fim: '17:00' }], [{ inicio: '08:00', fim: '11:00' }, { inicio: '14:00', fim: '17:00' }], [], [], [], [], []];
+  const ms = (dia: string, hm: string) => new Date(`${dia}T${hm}:00`).getTime();
+
+  it('a sessão vira um trecho por período, juntando pausas curtas e partindo à meia-noite', () => {
+    const s = {
+      tarefaKey: '1:1',
+      acumuladoMs: 0,
+      rodandoDesde: null,
+      trechos: [
+        { ini: ms(seg, '11:30'), fim: ms(seg, '12:00') },
+        { ini: ms(seg, '12:03'), fim: ms(seg, '12:10') }, // pausa de 3 min: mesmo trecho
+        { ini: ms(seg, '23:40'), fim: ms(ter, '00:20') }, // passa da meia-noite
+        { ini: ms(ter, '14:00'), fim: ms(ter, '15:00') },
+      ],
+    };
+    s.acumuladoMs = s.trechos.reduce((x, t) => x + t.fim - t.ini, 0);
+    expect(estudosDaSessao(s, ms(ter, '16:00'))).toEqual([
+      { dia: seg, hora: '11:30', min: 37 },
+      { dia: seg, hora: '23:40', min: 20 },
+      { dia: ter, hora: '00:00', min: 20 },
+      { dia: ter, hora: '14:00', min: 60 },
+    ]);
+  });
+
+  it('sessão antiga, sem trechos, entra sem hora; o que está rodando entra com hora', () => {
+    const s = { tarefaKey: '1:1', acumuladoMs: 30 * 60_000, rodandoDesde: ms(ter, '14:00') };
+    expect(estudosDaSessao(s, ms(ter, '14:45'))).toEqual([{ dia: ter, hora: null, min: 30 }, { dia: ter, hora: '14:00', min: 45 }]);
+  });
+
+  it('concluída e continuada em outro dia: cada trecho fica no seu dia e hora', () => {
+    const d = { ...dados([tarefa(1, { num: null, key: '1:EXTRA', feita: true, data: seg, chEfetivaMin: 30 })]), agenda };
+    d.sessao = { tarefaKey: '1:EXTRA', acumuladoMs: 60 * 60_000, rodandoDesde: null, trechos: [{ ini: ms(ter, '14:00'), fim: ms(ter, '15:00') }] };
+    guardarSessao(d, ms(ter, '15:10'));
+    const t = d.tarefas[0];
+    expect(t.estudos).toEqual([{ dia: seg, hora: null, min: 30 }, { dia: ter, hora: '14:00', min: 60 }]);
+    expect(t).toMatchObject({ feita: true, chEfetivaMin: 90, data: ter });
+    expect(d.sessao).toBeNull();
+    const p = plano(d, seg, ter);
+    expect(p.get(seg)!.map((x) => x.chEfetivaMin)).toEqual([30]);
+    expect(horarios(d, ter, p.get(ter)!).map((x) => `${x.ini}-${x.fim}`)).toEqual(['840-900']);
+    expect(minutosPorDia(d).get(ter)).toBe(60);
+  });
+
+  it('pendente começada: o estudado fica onde foi feito e o plano mostra só o que falta', () => {
+    const d = { ...dados([tarefa(1, { plano: ter, hora: '14:00', estudos: [{ dia: seg, hora: '11:30', min: 30 }] }), tarefa(2)]), agenda: [[], [{ inicio: '14:00', fim: '17:00' }], [], [], [], [], []] };
+    expect(restanteMin(d.tarefas[0])).toBe(60);
+    const p = plano(d, seg, ter);
+    expect(p.get(seg)!.map((x) => [x.num, x.feita, x.hora, x.trecho?.parcial])).toEqual([[1, true, '11:30', true]]);
+    expect(p.get(ter)!.map((x) => [x.num, x.feita, x.hora, x.chMin])).toEqual([[1, false, '14:00', 60]]);
+    // O encaixe conta só o que falta: a 2 entra às 15:00, logo depois.
+    expect(encaixar(d, ['1:2'], ter, null, ter).colocadas[0]).toMatchObject({ dia: ter, hora: '15:00' });
+  });
 });

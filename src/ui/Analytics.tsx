@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useDados } from '../data/store';
-import { contagemMapa, dataCurta, deIso, fmtMin, hoje, nomeDisciplina, pct, segundaDaSemana, somarDias } from '../data/logica';
+import { contagemMapa, dataCurta, deIso, fmtMin, hoje, minutosPorDia, nomeDisciplina, pct, segundaDaSemana, somarDias } from '../data/logica';
 import { Shell } from './Shell';
 
 const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
@@ -10,9 +10,12 @@ export function Analytics() {
   const [janela, setJanela] = useState<4 | 8 | 0>(8);
   const h = hoje();
   const feitas = d.tarefas.filter((t) => t.feita && t.data);
+  // Horas: pelos dias em que você estudou de fato (uma tarefa pode ter sido estudada em vários dias).
+  const minPorDia = minutosPorDia(d);
+  const minEntre = (a: string, b: string) => [...minPorDia].reduce((x, [dia, m]) => (dia >= a && dia < b ? x + m : x), 0);
 
   // Semanas com estudo, da primeira até a atual.
-  const primeira = feitas.reduce((m, t) => (t.data! < m ? t.data! : m), h);
+  const primeira = [...feitas.map((t) => t.data!), ...minPorDia.keys()].reduce((m, x) => (x < m ? x : m), h);
   const todasSemanas: string[] = [];
   for (let s = segundaDaSemana(primeira); s <= h; s = somarDias(s, 7)) todasSemanas.push(s);
   const semanas = janela ? todasSemanas.slice(-janela) : todasSemanas;
@@ -21,20 +24,20 @@ export function Analytics() {
 
   const porSemana = semanas.map((s) => {
     const ts = feitas.filter((t) => t.data! >= s && t.data! < somarDias(s, 7));
-    const min = ts.reduce((x, t) => x + (t.chEfetivaMin ?? 0), 0);
+    const min = minEntre(s, somarDias(s, 7));
     const q = ts.reduce((x, t) => x + (t.questoes ?? 0), 0);
     const a = ts.reduce((x, t) => x + (t.acertos ?? 0), 0);
     return { s, min, q, a };
   });
   const maxMin = Math.max(60, ...porSemana.map((x) => x.min)) * 1.1;
 
-  const minTotal = naJanela.reduce((x, t) => x + (t.chEfetivaMin ?? 0), 0);
+  const minTotal = minEntre(desde, somarDias(h, 1));
   const qTotal = naJanela.reduce((x, t) => x + (t.questoes ?? 0), 0);
   const aTotal = naJanela.reduce((x, t) => x + (t.acertos ?? 0), 0);
   const { feitas: aulasFeitas, total: aulasTotal } = contagemMapa(d);
 
   // Dias seguidos estudando, contando de hoje (ou ontem, se hoje ainda não teve estudo).
-  const comEstudo = new Set(feitas.map((t) => t.data!));
+  const comEstudo = new Set([...minPorDia].filter(([, m]) => m > 0).map(([dia]) => dia));
   let seq = 0;
   for (let x = comEstudo.has(h) ? h : somarDias(h, -1); comEstudo.has(x); x = somarDias(x, -1)) seq++;
 
@@ -54,8 +57,6 @@ export function Analytics() {
   const y = (p: number) => 220 - ((p - 30) / 70) * 220;
 
   // Constância: 12 semanas, um quadrado por dia.
-  const minPorDia = new Map<string, number>();
-  for (const t of feitas) minPorDia.set(t.data!, (minPorDia.get(t.data!) ?? 0) + (t.chEfetivaMin ?? 0));
   const ini = somarDias(segundaDaSemana(h), -77);
   const nivel = (m: number) => (m <= 0 ? 0 : m < 120 ? 1 : m < 240 ? 2 : 3);
   const cores = ['transparent', 'var(--mark-1)', 'var(--mark-2)', 'var(--mark)'];

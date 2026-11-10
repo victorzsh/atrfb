@@ -32,13 +32,22 @@ export function agoraMin(): number {
 const dur = (t: Tarefa) => (t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin);
 const diaNum = (iso: string) => dataCurta(iso).split(' ')[0];
 
-// "T-91" ou, para um pedaço de tarefa dividida, "T-91 · 1/2".
+// "T-91" ou, para um pedaço de tarefa dividida (ou um dos trechos em que
+// você estudou), "T-91 · 1/2".
 function nomeBloco(t: TarefaNoDia) {
-  return t.parte ? `${rotulo(t)} · ${t.parte.i + 1}/${t.parte.n}` : rotulo(t);
+  const p = t.trecho ?? t.parte;
+  return p && p.n > 1 ? `${rotulo(t)} · ${p.i + 1}/${p.n}` : rotulo(t);
 }
 
-function classeBloco(c: Ctx, t: Tarefa, atual?: string) {
-  return `bloco${t.feita ? ' feito' : ' movel'}${t.key === atual ? ' agora' : ''}${c.sel === t.key ? ' sel' : ''}${c.arrastandoKey === t.key ? ' fantasma' : ''}`;
+// "estudado 08:00–09:30 · 2º de 3 trechos" no título do bloco.
+function dicaBloco(t: TarefaNoDia) {
+  if (!t.trecho) return t.descricao;
+  const quando = t.trecho.parcial ? 'estudo em andamento (tarefa não concluída)' : 'estudado';
+  return `${quando}${t.trecho.n > 1 ? ` · trecho ${t.trecho.i + 1} de ${t.trecho.n}` : ''}\n${t.descricao}`;
+}
+
+function classeBloco(c: Ctx, t: TarefaNoDia, atual?: string) {
+  return `bloco${t.feita ? ' feito' : ' movel'}${t.trecho?.parcial ? ' parcial' : ''}${t.key === atual ? ' agora' : ''}${c.sel === t.key ? ' sel' : ''}${c.arrastandoKey === t.key ? ' fantasma' : ''}`;
 }
 
 // ---------- A · Horário ----------
@@ -76,11 +85,18 @@ export function VistaHorario({ c }: { c: Ctx }) {
         <span />
         {dias.map(([dia, ts]) => {
           const disp = dia >= h ? minutosDisponiveis(d, dia) : 0;
-          const total = ts.reduce((s, t) => s + (t.feita ? t.chEfetivaMin ?? 0 : t.chMin), 0);
+          // Separado: o que você estudou de fato e o que ainda está planejado.
+          const feito = ts.reduce((s, t) => s + (t.feita ? t.chEfetivaMin ?? 0 : 0), 0);
+          const falta = ts.reduce((s, t) => s + (t.feita ? 0 : t.chMin), 0);
+          const resumo = ehFolga(d, dia) && !feito
+            ? 'imprevisto'
+            : dia < h
+              ? `${fmtMin(feito)} feito`
+              : [dia === h || feito ? `${fmtMin(feito)} feito` : '', falta || disp ? `${fmtMin(falta)}${disp ? '/' + fmtMin(disp) : ''} plano` : ''].filter(Boolean).join(' · ');
           return (
-            <div key={dia} className="horario-cab">
+            <div key={dia} className="horario-cab" title={`Feito: ${fmtMin(feito)} estudadas neste dia.${dia >= h ? ` Plano: ${fmtMin(falta)} ainda por fazer${disp ? `, de ${fmtMin(disp)} na sua agenda` : ''}.` : ''}`}>
               <span style={{ fontSize: 18, fontWeight: dia === h ? 600 : 500, letterSpacing: '-.02em', textTransform: 'capitalize' }}>{diaCurto(dia)} {diaNum(dia)}</span>
-              <span className="mono muted" style={{ fontSize: 10 }}>{disp ? `${fmtMin(total)}/${fmtMin(disp)}` : ehFolga(d, dia) ? 'imprevisto' : fmtMin(total)}</span>
+              <span className="mono muted" style={{ fontSize: 10 }}>{resumo}</span>
             </div>
           );
         })}
@@ -109,7 +125,7 @@ export function VistaHorario({ c }: { c: Ctx }) {
                   </>
                 );
                 return t.feita ? (
-                  <a key={chaveBloco(t)} href={link('ciclo/' + t.key)} className={`${classeBloco(c, t)} horario-bloco`} style={estilo} title={t.descricao}>{conteudo}</a>
+                  <a key={chaveBloco(t)} href={link('ciclo/' + t.key)} className={`${classeBloco(c, t)} horario-bloco`} style={estilo} title={dicaBloco(t)}>{conteudo}</a>
                 ) : (
                   <button
                     key={chaveBloco(t)}
@@ -131,7 +147,8 @@ export function VistaHorario({ c }: { c: Ctx }) {
         })}
       </div>
       <div className="legenda-semana">
-        <span><i className="q feito" />feita</span>
+        <span><i className="q feito" />estudado (no horário em que você estudou)</span>
+        <span><i className="q feito parcial" />estudado, tarefa ainda não concluída</span>
         <span><i className="q agora" />estudando agora</span>
         <span><i className="q" style={{ background: 'var(--janela)' }} />planejada</span>
         <span><i className="q hachura" />fora da sua agenda</span>

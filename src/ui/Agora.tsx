@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Dados, Tarefa } from '../data/model';
-import { atrasada, chaveBloco, fmtMin, fmtRelogio, hoje, nomeDisciplina, ordenadas, pct, planoDeHoje, rotulo, somarDias, tarefa, diaCurto, dataCurta } from '../data/logica';
+import { atrasada, chaveBloco, estudadoMin, fmtMin, fmtRelogio, guardarSessao, hoje, minutosPorDia, nomeDisciplina, ordenadas, pct, planoDeHoje, rotulo, somarDias, tarefa, diaCurto, dataCurta } from '../data/logica';
 import { Shell } from './Shell';
 import { ir, link } from './rota';
 
@@ -11,9 +11,14 @@ export function decorrido(d: Dados): number {
   return s.acumuladoMs + (s.rodandoDesde ? Date.now() - s.rodandoDesde : 0);
 }
 
+// Começa (ou continua) a tarefa no cronômetro. Se havia outra sessão aberta,
+// o tempo dela fica guardado como estudo daquela tarefa, sem concluí-la.
 export function comecar(alterar: ReturnType<typeof useLoja>['alterar'], t: Tarefa) {
-  alterar(`${rotulo(t)} iniciada`, (d) => {
-    d.sessao = { tarefaKey: t.key, acumuladoMs: 0, rodandoDesde: Date.now() };
+  const continua = t.feita || estudadoMin(t) > 0;
+  alterar(`${rotulo(t)} ${continua ? 'continuada' : 'iniciada'}`, (d) => {
+    if (d.sessao && d.sessao.tarefaKey !== t.key) guardarSessao(d);
+    if (d.sessao?.tarefaKey === t.key) return;
+    d.sessao = { tarefaKey: t.key, acumuladoMs: 0, rodandoDesde: Date.now(), trechos: [] };
   });
   ir('');
 }
@@ -42,6 +47,7 @@ function Inicio() {
   const planejada = plano.find((t) => !t.feita);
   const proxima = planejada ?? ordenadas(d).find((t) => !t.feita);
   const atrasadas = d.tarefas.filter((t) => atrasada(t)).length;
+  const nTarefas = new Set(plano.map((t) => t.key)).size;
   const minutos = plano.reduce((s, t) => s + (t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin), 0);
   const ontem = somarDias(hoje(), -1);
   const deOntem = d.tarefas.filter((t) => t.feita && t.data === ontem);
@@ -62,7 +68,7 @@ function Inicio() {
       <div className="tela-agora">
         <div className="miolo">
           <span className="rotulo">
-            {diaCurto(hoje())} {dataCurta(hoje())} · {plano.length ? `${plano.length} ${plano.length === 1 ? 'tarefa planejada' : 'tarefas planejadas'} · ${fmtMin(minutos)}` : 'nada planejado'}
+            {diaCurto(hoje())} {dataCurta(hoje())} · {plano.length ? `${nTarefas} ${nTarefas === 1 ? 'tarefa' : 'tarefas'} · ${fmtMin(minutos)}` : 'nada planejado'}
           </span>
           {proxima ? (
             <main style={{ display: 'flex', flexDirection: 'column', gap: 28, maxWidth: 1000 }}>
@@ -75,8 +81,9 @@ function Inicio() {
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
                 <button type="button" className="btn btn-mark" onClick={() => comecar(alterar, proxima)}>
-                  Começar <span className="tecla">ENTER</span>
+                  {estudadoMin(proxima) ? 'Continuar' : 'Começar'} <span className="tecla">ENTER</span>
                 </button>
+                {estudadoMin(proxima) > 0 && <span className="mono muted" style={{ fontSize: 13 }}>{fmtMin(estudadoMin(proxima))} já estudadas de {fmtMin(tarefa(d, proxima.key)?.chMin ?? proxima.chMin)}</span>}
                 {!planejada && <a className="btn btn-linha" href={link('semana')}>Planejar a semana</a>}
                 <a className="btn btn-texto" href={link('ciclo')}>Escolher outra tarefa</a>
               </div>
@@ -93,7 +100,7 @@ function Inicio() {
             <section aria-label="Plano do dia" className="plano-dia" style={{ ['--cols' as string]: Math.min(plano.length, 4) }}>
               {plano.slice(0, 4).map((t) => (
                 <div key={chaveBloco(t)} style={{ borderTop: `3px solid ${t === proxima ? 'var(--mark)' : t.feita ? 'var(--ink)' : '#2E2C28'}`, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <span className="rotulo">{!t.feita && t.hora ? `${t.hora} · ` : ''}{rotulo(t)}{t.parte ? ` (parte ${t.parte.i + 1}/${t.parte.n})` : ''} · {fmtMin(t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin)}{t.feita ? ' · feita' : ''}</span>
+                  <span className="rotulo">{t.hora ? `${t.hora} · ` : ''}{rotulo(t)}{t.parte ? ` (parte ${t.parte.i + 1}/${t.parte.n})` : ''} · {fmtMin(t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin)}{t.trecho?.parcial ? ' · estudada' : t.feita ? ' · feita' : ''}</span>
                   <span style={{ fontSize: 15, color: t === proxima ? 'var(--ink)' : 'var(--text2)' }}>{nomeDisciplina(d, t)}</span>
                 </div>
               ))}
@@ -107,7 +114,7 @@ function Inicio() {
               {atrasadas > 0 && <a href={link('semana')} style={{ color: 'var(--ink)' }}>{atrasadas} {atrasadas === 1 ? 'tarefa atrasada' : 'tarefas atrasadas'} na Semana</a>}
               {deOntem.length > 0 && (
                 <span>
-                  Ontem: {deOntem.length} {deOntem.length === 1 ? 'tarefa' : 'tarefas'}, {fmtMin(deOntem.reduce((s, t) => s + (t.chEfetivaMin ?? 0), 0))}
+                  Ontem: {deOntem.length} {deOntem.length === 1 ? 'tarefa' : 'tarefas'}, {fmtMin(minutosPorDia(d).get(ontem) ?? 0)}
                   {qOntem > 0 ? `, ${pct(aOntem, qOntem)}% em ${qOntem} questões` : ''}
                 </span>
               )}
@@ -127,6 +134,7 @@ function Sessao({ t }: { t: Tarefa }) {
   const rodando = !!d.sessao?.rodandoDesde;
   const ms = decorrido(d);
   const notasDaTrilha = d.notas.filter((n) => tarefa(d, n.tarefaKey)?.trilha === t.trilha).length;
+  const antes = estudadoMin(t);
 
   useEffect(() => {
     const i = window.setInterval(() => tic((x) => x + 1), 1000);
@@ -136,10 +144,12 @@ function Sessao({ t }: { t: Tarefa }) {
   const alternar = () =>
     alterar(rodando ? `${rotulo(t)} pausada` : `${rotulo(t)} retomada`, (x) => {
       const s = x.sessao!;
+      const agora = Date.now();
       if (s.rodandoDesde) {
-        s.acumuladoMs += Date.now() - s.rodandoDesde;
+        s.acumuladoMs += agora - s.rodandoDesde;
+        s.trechos = [...(s.trechos ?? []), { ini: s.rodandoDesde, fim: agora }];
         s.rodandoDesde = null;
-      } else s.rodandoDesde = Date.now();
+      } else s.rodandoDesde = agora;
     });
 
   useEffect(() => {
@@ -163,6 +173,11 @@ function Sessao({ t }: { t: Tarefa }) {
     setNota('');
   };
 
+  const parar = () =>
+    alterar(`${rotulo(t)}: tempo guardado, sem concluir`, (x) => {
+      guardarSessao(x);
+    });
+
   const cancelar = () => {
     if (!confirm('Descartar esta sessão? O tempo marcado não será registrado.')) return;
     alterar(`${rotulo(t)}: sessão descartada`, (x) => {
@@ -173,10 +188,10 @@ function Sessao({ t }: { t: Tarefa }) {
   return (
     <Shell secao="agora" noite semTopo>
       <div className="tela-agora">
-        <div className="barra-topo"><i style={{ width: `${Math.min((ms / 60000 / t.chMin) * 100, 100)}%` }} /></div>
+        <div className="barra-topo"><i style={{ width: `${Math.min(((antes + ms / 60000) / t.chMin) * 100, 100)}%` }} /></div>
         <div className="miolo" style={{ paddingTop: 24 }}>
           <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 32px' }}>
-            <span className="rotulo" style={{ color: 'var(--mark)' }}>{rotulo(t)} · {nomeDisciplina(d, t)} · Trilha {t.trilha}</span>
+            <span className="rotulo" style={{ color: 'var(--mark)' }}>{rotulo(t)} · {nomeDisciplina(d, t)} · Trilha {t.trilha}{t.feita ? ' · continuando' : ''}</span>
             <span className="rotulo" style={{ marginLeft: 'auto' }}>ESPAÇO pausar · ENTER concluir</span>
           </header>
           <main style={{ display: 'flex', flexDirection: 'column', gap: 32, maxWidth: 1060 }}>
@@ -185,12 +200,14 @@ function Sessao({ t }: { t: Tarefa }) {
               <span className="relogio grande" style={{ fontSize: 168, color: rodando ? 'var(--ink)' : '#6E6A61' }}>{fmtRelogio(ms)}</span>
               <span className="mono" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, color: 'var(--muted)' }}>
                 <span>proposta {fmtRelogio(t.chMin * 60000)}</span>
+                {antes > 0 && <span>+ {fmtMin(antes)} já {t.feita ? 'registradas' : 'estudadas'} antes</span>}
                 <span>{rodando ? 'contando' : 'pausado'}</span>
               </span>
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
               <button type="button" className="btn btn-mark" style={{ minWidth: 160 }} onClick={alternar}>{rodando ? 'Pausar' : 'Retomar'}</button>
-              <a className="btn btn-linha" href={link('registro/' + t.key)}>Concluir</a>
+              <a className="btn btn-linha" href={link('registro/' + t.key)}>{t.feita ? 'Salvar' : 'Concluir'}</a>
+              {!t.feita && <button type="button" className="btn btn-linha" onClick={parar} title="O tempo fica registrado no dia e na hora em que você estudou; a tarefa continua pendente.">Parar por agora</button>}
               <button type="button" className="btn btn-texto" onClick={cancelar}>Descartar sessão</button>
             </div>
           </main>

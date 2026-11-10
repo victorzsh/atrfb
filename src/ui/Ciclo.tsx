@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import { sigla } from '../data/config';
-import { dataCurta, deIso, fmtMin, nomeDisciplina, ordenadas, pct, revisoesDe, rotulo, tarefa, teoriaRevisada, tipoTarefa, trilhas } from '../data/logica';
+import { dataCurta, deIso, diaCurto, estudadoMin, estudosDe, fmtMin, hhmm, minDe, nomeDisciplina, ordenadas, pct, revisoesDe, rotulo, tarefa, teoriaRevisada, tipoTarefa, trilhas } from '../data/logica';
 import type { Tipo } from '../data/logica';
 import { comecar } from './Agora';
 import { Shell } from './Shell';
@@ -24,7 +24,8 @@ export function Ciclo({ sel }: { sel?: string }) {
 
   const feitas = todas.filter((x) => x.feita);
   const proposta = todas.reduce((s, x) => s + x.chMin, 0);
-  const realizada = feitas.reduce((s, x) => s + (x.chEfetivaMin ?? 0), 0);
+  const realizada = todas.reduce((s, x) => s + estudadoMin(x), 0);
+  const trechos = t ? estudosDe(t) : [];
   const notas = t ? (t.num === null ? d.notas.filter((n) => tarefa(d, n.tarefaKey)?.trilha === t.trilha) : d.notas.filter((n) => n.tarefaKey === t.key)) : [];
 
   return (
@@ -108,6 +109,18 @@ export function Ciclo({ sel }: { sel?: string }) {
                   {t.questoes ? ` · ${t.acertos ?? 0}/${t.questoes} questões (${pct(t.acertos ?? 0, t.questoes)}%)` : ''}
                 </span>
               )}
+              {!t.feita && trechos.length > 0 && (
+                <span className="mono" style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>
+                  em andamento · {fmtMin(estudadoMin(t))} estudadas de {fmtMin(t.chMin)}
+                </span>
+              )}
+              {(trechos.length > 1 || trechos.some((e) => e.hora)) && (
+                <span className="mono" style={{ fontSize: 12, color: 'var(--muted)', display: 'flex', flexWrap: 'wrap', gap: '2px 14px' }}>
+                  {trechos.map((e, i) => (
+                    <span key={i}>{diaCurto(e.dia)} {dataCurta(e.dia)}{e.hora ? ` ${e.hora}–${hhmm(minDe(e.hora) + e.min)}` : ''} · {fmtMin(e.min)}</span>
+                  ))}
+                </span>
+              )}
               {notas.length > 0 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
                   <span className="rotulo">{t.num === null ? 'Anotações da trilha para revisar' : 'Anotações'}</span>
@@ -121,11 +134,23 @@ export function Ciclo({ sel }: { sel?: string }) {
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'flex-start' }}>
               <span className="mono muted" style={{ fontSize: 12 }}>proposta {fmtMin(t.chMin)}</span>
-              {!t.feita && !d.sessao && (
-                <button type="button" className="btn btn-ink btn-peq" onClick={() => comecar(alterar, t)}>Começar agora</button>
+              {d.sessao?.tarefaKey === t.key ? (
+                <a className="btn btn-ink btn-peq" href={link('')}>Abrir sessão</a>
+              ) : (
+                <button
+                  type="button"
+                  className={`btn btn-peq ${t.feita ? 'btn-linha' : 'btn-ink'}`}
+                  onClick={() => {
+                    const outra = d.sessao ? tarefa(d, d.sessao.tarefaKey) : undefined;
+                    if (outra && !confirm(`${rotulo(outra)} está no cronômetro. O tempo dela fica guardado (sem concluir) e começa ${rotulo(t)}. Continuar?`)) return;
+                    comecar(alterar, t);
+                  }}
+                  title={t.feita ? 'Abre o cronômetro de novo; o tempo de hoje soma ao que já está registrado, no dia e na hora em que você estudar.' : undefined}
+                >
+                  {t.feita || estudadoMin(t) > 0 ? 'Continuar estudando' : 'Começar agora'}
+                </button>
               )}
-              {d.sessao?.tarefaKey === t.key && <a className="btn btn-ink btn-peq" href={link('')}>Abrir sessão</a>}
-              <a className="btn btn-linha btn-peq" href={link('registro/' + t.key)}>{t.feita ? 'Editar registro' : 'Registrar sem cronômetro'}</a>
+              <a className="btn btn-linha btn-peq" href={link('registro/' + t.key)}>{t.feita ? 'Editar registro' : estudadoMin(t) > 0 ? 'Registrar trechos' : 'Registrar sem cronômetro'}</a>
             </div>
           </section>
         )}
