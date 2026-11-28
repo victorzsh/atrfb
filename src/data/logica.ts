@@ -30,6 +30,10 @@ export function segundaDaSemana(iso: string): string {
   return somarDias(iso, -dow);
 }
 
+export function domingoDaSemana(iso: string): string {
+  return somarDias(iso, -deIso(iso).getDay());
+}
+
 const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 

@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { aPlanejar, atrasada, colocar, encaixar, estudosDaSessao, guardarSessao, hoje, horarios, minutosPorDia, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa } from './logica';
+import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, guardarSessao, hoje, horarios, minutosPorDia, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
   return { key: `1:${n}`, trilha: 1, num: n, disciplina: 'PORTUGUÊS', descricao: '', chMin: 90, feita: false, data: null, chEfetivaMin: null, questoes: null, acertos: null, row: n, ...extra };
@@ -15,6 +15,14 @@ describe('plano da semana', () => {
   const h = hoje();
   const amanha = somarDias(h, 1);
   const ontem = somarDias(h, -1);
+
+  it.each([
+    ['2026-12-27', '2026-12-27'],
+    ['2027-01-02', '2026-12-27'],
+    ['2027-01-03', '2027-01-03'],
+  ])('começa no domingo para %s', (dia, domingo) => {
+    expect(domingoDaSemana(dia)).toBe(domingo);
+  });
 
   it('só coloca nos dias o que foi planejado ou feito; nada é distribuído sozinho', () => {
     const d = dados([tarefa(1, { feita: true, data: ontem }), tarefa(2, { plano: amanha }), tarefa(3), tarefa(4)]);

@@ -394,7 +394,7 @@ export function VistaQuatro({ c, irPara }: { c: Ctx; irPara: (semanas: number) =
 
       <div className="quatro">
         <span />
-        {['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map((x) => <span key={x} className="rotulo" style={{ padding: '0 4px 4px' }}>{x}</span>)}
+        {semanas[0].map((dia) => <span key={diaCurto(dia)} className="rotulo" style={{ padding: '0 4px 4px' }}>{diaCurto(dia)}</span>)}
         {semanas.map((ds, w) => {
           const horas = ds.reduce((s, dia) => s + doDia(dia).reduce((a, t) => a + dur(t), 0), 0);
           return (

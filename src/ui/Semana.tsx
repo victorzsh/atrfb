@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Tarefa } from '../data/model';
-import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, fmtMin, hhmm, hoje, minDe, nomeDisciplina, plano, restanteMin, rotulo, segundaDaSemana, somarDias, trilhas } from '../data/logica';
+import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, domingoDaSemana, fmtMin, hhmm, hoje, minDe, nomeDisciplina, plano, restanteMin, rotulo, somarDias, trilhas } from '../data/logica';
 import { EditorAgenda, PainelEncaixe, PainelReplanejar } from './Agenda';
 import { Shell } from './Shell';
 import { type Ctx, type Vista, VistaFila, VistaHorario, VistaQuatro } from './SemanaVistas';
@@ -30,7 +30,7 @@ export function Semana() {
   const [painel, setPainel] = useState<'agenda' | 'encaixe' | 'replanejar' | 'replanejar-aviso' | null>(null);
 
   const h = hoje();
-  const inicio = somarDias(segundaDaSemana(h), desloc * 7);
+  const inicio = somarDias(domingoDaSemana(h), desloc * 7);
   const fim = somarDias(inicio, 6);
   const dias = plano(d, inicio, fim);
   const soltas = aPlanejar(d);
