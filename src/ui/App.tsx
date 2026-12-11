@@ -30,9 +30,9 @@ function Rotas() {
     return r0 === 'dados' ? <DadosTela /> : <Importar primeira />;
   }
   switch (r0) {
-    case 'registro': return <Registro tarefaKey={r1} />;
+    case 'registro': return <Registro key={r1} tarefaKey={r1} />;
     case 'mapa': return r1 ? <Disciplina chave={r1} /> : <Mapa />;
-    case 'ciclo': return <Ciclo sel={r1} />;
+    case 'ciclo': return <Ciclo key={r1} sel={r1} />;
     case 'semana': return <Semana />;
     case 'analytics': return <Analytics />;
     case 'planilha': return <Planilha aba={r1} />;

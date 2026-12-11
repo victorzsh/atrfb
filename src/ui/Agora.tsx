@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Dados, Tarefa } from '../data/model';
-import { atrasada, chaveBloco, estudadoMin, fmtMin, fmtRelogio, guardarSessao, hoje, minutosPorDia, nomeDisciplina, ordenadas, pct, planoDeHoje, rotulo, somarDias, tarefa, diaCurto, dataCurta } from '../data/logica';
+import { arquivada, atrasada, chaveBloco, chaveTrilha, estudadoMin, fmtMin, fmtRelogio, guardarSessao, hoje, minutosPorDia, nomeDisciplina, nomeTipo, ordenadas, pct, pendentes, planoDeHoje, rotulo, rotuloTrilha, somarDias, tarefa, diaCurto, dataCurta } from '../data/logica';
 import { Shell } from './Shell';
 import { ir, link } from './rota';
 
@@ -16,6 +16,8 @@ export function decorrido(d: Dados): number {
 export function comecar(alterar: ReturnType<typeof useLoja>['alterar'], t: Tarefa) {
   const continua = t.feita || estudadoMin(t) > 0;
   alterar(`${rotulo(t)} ${continua ? 'continuada' : 'iniciada'}`, (d) => {
+    const atual = tarefa(d, t.key);
+    if (!atual || arquivada(d, atual)) return;
     if (d.sessao && d.sessao.tarefaKey !== t.key) guardarSessao(d);
     if (d.sessao?.tarefaKey === t.key) return;
     d.sessao = { tarefaKey: t.key, acumuladoMs: 0, rodandoDesde: Date.now(), trechos: [] };
@@ -26,11 +28,11 @@ export function comecar(alterar: ReturnType<typeof useLoja>['alterar'], t: Taref
 export function Agora() {
   const d = useDados();
   const t = d.sessao ? tarefa(d, d.sessao.tarefaKey) : undefined;
-  return t ? <Sessao t={t} /> : <Inicio />;
+  return t && !arquivada(d, t) ? <Sessao t={t} /> : <Inicio />;
 }
 
 function Trilho({ d, atual }: { d: Dados; atual: Tarefa }) {
-  const daTrilha = ordenadas(d).filter((t) => t.trilha === atual.trilha);
+  const daTrilha = ordenadas(d).filter((t) => chaveTrilha(t) === chaveTrilha(atual));
   return (
     <div className="trilho" aria-hidden="true">
       {daTrilha.map((t) => (
@@ -45,15 +47,15 @@ function Inicio() {
   const { alterar } = useLoja();
   const plano = planoDeHoje(d);
   const planejada = plano.find((t) => !t.feita);
-  const proxima = planejada ?? ordenadas(d).find((t) => !t.feita);
-  const atrasadas = d.tarefas.filter((t) => atrasada(t)).length;
+  const proxima = planejada ?? pendentes(d)[0];
+  const atrasadas = d.tarefas.filter((t) => atrasada(d, t)).length;
   const nTarefas = new Set(plano.map((t) => t.key)).size;
   const minutos = plano.reduce((s, t) => s + (t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin), 0);
   const ontem = somarDias(hoje(), -1);
   const deOntem = d.tarefas.filter((t) => t.feita && t.data === ontem);
   const qOntem = deOntem.reduce((s, t) => s + (t.questoes ?? 0), 0);
   const aOntem = deOntem.reduce((s, t) => s + (t.acertos ?? 0), 0);
-  const daTrilha = proxima ? d.tarefas.filter((t) => t.trilha === proxima.trilha) : [];
+  const daTrilha = proxima ? d.tarefas.filter((t) => chaveTrilha(t) === chaveTrilha(proxima)) : [];
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -77,6 +79,7 @@ function Inicio() {
                   {planejada ? 'A próxima é' : plano.length ? 'O que você planejou para hoje está feito. Pela ordem da trilha, a próxima é' : 'Nada planejado para hoje. Pela ordem da trilha, a próxima é'}
                 </span>
                 <h1 style={{ fontSize: 64, lineHeight: 1 }}>{nomeDisciplina(d, proxima)}</h1>
+                {proxima.mentoria && <span className="rotulo">{nomeTipo(proxima)} · {fmtMin(proxima.chMin)}</span>}
                 <p style={{ margin: 0, fontSize: 20, lineHeight: 1.45, color: 'var(--text2)', maxWidth: 760, textWrap: 'pretty' }}>{proxima.descricao}</p>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center' }}>
@@ -91,8 +94,8 @@ function Inicio() {
           ) : (
             <main style={{ display: 'flex', flexDirection: 'column', gap: 20, maxWidth: 760 }}>
               <h1 style={{ fontSize: 56, lineHeight: 1 }}>Ciclo em dia.</h1>
-              <p style={{ margin: 0, fontSize: 18, color: 'var(--text2)' }}>Todas as tarefas das trilhas foram feitas. Quando sair a trilha da semana, importe a planilha nova.</p>
-              <a className="btn btn-mark" href={link('nova-trilha')} style={{ alignSelf: 'flex-start' }}>Nova trilha da semana</a>
+              <p style={{ margin: 0, fontSize: 18, color: 'var(--text2)' }}>{d.preEditalEncerrado ? 'Mentoria em dia.' : 'Todas as tarefas das trilhas foram feitas. Quando sair a trilha da semana, importe a planilha nova.'}</p>
+              <a className="btn btn-mark" href={link(d.preEditalEncerrado ? 'ciclo' : 'nova-trilha')} style={{ alignSelf: 'flex-start' }}>{d.preEditalEncerrado ? 'Ver ciclo' : 'Nova trilha da semana'}</a>
             </main>
           )}
 
@@ -110,7 +113,7 @@ function Inicio() {
           <footer style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
             {proxima && <Trilho d={d} atual={proxima} />}
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 32px', fontSize: 14, color: 'var(--muted)' }}>
-              {proxima && <span style={{ color: 'var(--ink)' }}>Trilha {proxima.trilha} · {daTrilha.filter((t) => t.feita).length} de {daTrilha.length}</span>}
+              {proxima && <span style={{ color: 'var(--ink)' }}>{proxima.mentoria && 'Mentoria · '}{rotuloTrilha(proxima)} · {daTrilha.filter((t) => t.feita).length} de {daTrilha.length}</span>}
               {atrasadas > 0 && <a href={link('semana')} style={{ color: 'var(--ink)' }}>{atrasadas} {atrasadas === 1 ? 'tarefa atrasada' : 'tarefas atrasadas'} na Semana</a>}
               {deOntem.length > 0 && (
                 <span>
@@ -133,7 +136,10 @@ function Sessao({ t }: { t: Tarefa }) {
   const [nota, setNota] = useState('');
   const rodando = !!d.sessao?.rodandoDesde;
   const ms = decorrido(d);
-  const notasDaTrilha = d.notas.filter((n) => tarefa(d, n.tarefaKey)?.trilha === t.trilha).length;
+  const notasDaTrilha = d.notas.filter((n) => {
+    const origem = tarefa(d, n.tarefaKey);
+    return origem && chaveTrilha(origem) === chaveTrilha(t);
+  }).length;
   const antes = estudadoMin(t);
 
   useEffect(() => {
@@ -191,7 +197,7 @@ function Sessao({ t }: { t: Tarefa }) {
         <div className="barra-topo"><i style={{ width: `${Math.min(((antes + ms / 60000) / t.chMin) * 100, 100)}%` }} /></div>
         <div className="miolo" style={{ paddingTop: 24 }}>
           <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '12px 32px' }}>
-            <span className="rotulo" style={{ color: 'var(--mark)' }}>{rotulo(t)} · {nomeDisciplina(d, t)} · Trilha {t.trilha}{t.feita ? ' · continuando' : ''}</span>
+            <span className="rotulo" style={{ color: 'var(--mark)' }}>{rotulo(t)} · {nomeDisciplina(d, t)} · {rotuloTrilha(t)}{t.mentoria ? ` · ${nomeTipo(t)}` : ''}{t.feita ? ' · continuando' : ''}</span>
             <span className="rotulo" style={{ marginLeft: 'auto' }}>ESPAÇO pausar · ENTER concluir</span>
           </header>
           <main style={{ display: 'flex', flexDirection: 'column', gap: 32, maxWidth: 1060 }}>

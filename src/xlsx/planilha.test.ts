@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import type { Tarefa } from '../data/model';
 import { exportarPlanilha, lerPlanilha } from './planilha';
 
 const ARQUIVO = 'fixtures/planilha.xlsx';
@@ -38,11 +39,19 @@ describe.skipIf(!temArquivo)('planilha da Estratégia', () => {
     const t = lido.tarefas.find((x) => x.key === '1:24')!;
     Object.assign(t, { data: '2026-10-28', chEfetivaMin: 105, questoes: 25, acertos: 19 });
 
-    const blob = await exportarPlanilha(buf(), lido.disciplinas, lido.tarefas);
+    const mentoria: Tarefa = {
+      ...t,
+      key: 'mentoria:2026-12-06:1',
+      mentoria: { semana: '2026-12-06', tipo: 'exercicio' },
+      data: '2026-12-11',
+      questoes: 10,
+    };
+    const blob = await exportarPlanilha(buf(), lido.disciplinas, [...lido.tarefas, mentoria]);
     const volta = await lerPlanilha(blob);
     const dc2 = volta.disciplinas.find((d) => d.key === 'DIREITO TRIBUTARIO')!;
     expect(dc2.aulas[7]).toMatchObject({ tr: true, qtd: 25, acertos: 19 });
     expect(volta.tarefas.find((x) => x.key === '1:24')).toMatchObject({ data: '2026-10-28', chEfetivaMin: 105, questoes: 25, acertos: 19, feita: true });
+    expect(volta.tarefas).toHaveLength(lido.tarefas.length);
     expect(volta.disciplinas.reduce((s, d) => s + d.aulas.filter((a) => a.tr).length, 0)).toBe(
       lido.disciplinas.reduce((s, d) => s + d.aulas.filter((a) => a.tr).length, 0),
     );

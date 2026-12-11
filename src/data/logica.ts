@@ -80,19 +80,49 @@ export function pct(acertos: number, total: number): number {
 // ---------- tarefas ----------
 
 export function rotulo(t: Tarefa): string {
+  if (t.mentoria) return `M-${t.num}`;
   return t.num === null ? 'EXTRA' : `T-${t.num}`;
 }
 
 export function ordenadas(d: Dados): Tarefa[] {
-  return [...d.tarefas].sort((a, b) => a.trilha - b.trilha || a.row - b.row);
+  return [...d.tarefas].sort((a, b) => {
+    const semanaA = a.mentoria?.semana ?? '';
+    const semanaB = b.mentoria?.semana ?? '';
+    return semanaA.localeCompare(semanaB) || a.trilha - b.trilha || a.row - b.row;
+  });
+}
+
+export function arquivada(d: Dados, t: Tarefa): boolean {
+  return !!d.preEditalEncerrado && !t.mentoria && !t.feita;
+}
+
+export function pendente(d: Dados, t: Tarefa): boolean {
+  return !t.feita && !arquivada(d, t);
 }
 
 export function pendentes(d: Dados): Tarefa[] {
-  return ordenadas(d).filter((t) => !t.feita);
+  return ordenadas(d).filter((t) => pendente(d, t));
 }
 
-export function trilhas(d: Dados): number[] {
-  return [...new Set(d.tarefas.map((t) => t.trilha))].sort((a, b) => a - b);
+export function chaveTrilha(t: Tarefa): string {
+  return t.mentoria ? `mentoria:${t.mentoria.semana}` : `pre-edital:${t.trilha}`;
+}
+
+export function rotuloTrilha(t: Tarefa): string {
+  if (!t.mentoria) return `Trilha ${t.trilha}`;
+  const inicio = t.mentoria.semana;
+  return `${dataCurta(inicio)} a ${dataCurta(somarDias(inicio, 6))}`;
+}
+
+export function gruposDeTrilha(tarefas: Tarefa[]): Map<string, Tarefa[]> {
+  const grupos = new Map<string, Tarefa[]>();
+  for (const t of tarefas) {
+    const chave = chaveTrilha(t);
+    const grupo = grupos.get(chave);
+    if (grupo) grupo.push(t);
+    else grupos.set(chave, [t]);
+  }
+  return grupos;
 }
 
 export function tarefa(d: Dados, key: string): Tarefa | undefined {
@@ -119,14 +149,25 @@ export function nomeDisciplina(d: Dados, t: Tarefa): string {
 }
 
 export function ehRevisao(t: Tarefa): boolean {
+  if (t.mentoria) return t.mentoria.tipo === 'revisao';
   return /revis/i.test(t.descricao);
 }
 
 // "Estudo/Revisão do Capítulo…" é teoria e revisão na mesma tarefa; o EXTRA
 // (limpe os erros) é revisão das questões erradas da trilha.
-export type Tipo = 'teoria' | 'revisao' | 'misto';
+export type Tipo = 'teoria' | 'revisao' | 'misto' | 'resumo' | 'exercicio';
+
+export const NOME_TIPO: Record<Tipo, string> = {
+  teoria: 'teoria', revisao: 'revisão', misto: 'estudo + revisão', resumo: 'resumo/mapa mental', exercicio: 'exercício',
+};
+
+export function nomeTipo(t: Tarefa): string {
+  if (t.num === null) return 'revisão dos erros';
+  return t.mentoria?.tipo === 'estudo' ? 'estudo' : NOME_TIPO[tipoTarefa(t)];
+}
 
 export function tipoTarefa(t: Tarefa): Tipo {
+  if (t.mentoria) return t.mentoria.tipo === 'estudo' ? 'teoria' : t.mentoria.tipo;
   if (t.num === null) return 'revisao';
   if (/^\s*estudo\s*\/\s*revis/i.test(t.descricao)) return 'misto';
   return ehRevisao(t) ? 'revisao' : 'teoria';
@@ -137,15 +178,19 @@ export function tipoTarefa(t: Tarefa): Tipo {
 export function teoriaRevisada(todas: Tarefa[], t: Tarefa): Tarefa | null {
   if (t.num === null || tipoTarefa(t) !== 'revisao') return null;
   const disc = normalizar(t.disciplina);
+  const assunto = t.mentoria ? normalizar(t.descricao) : null;
   for (let i = todas.indexOf(t) - 1; i >= 0; i--) {
     const x = todas[i];
-    if (normalizar(x.disciplina) === disc && tipoTarefa(x) !== 'revisao') return x;
+    if (!!x.mentoria !== !!t.mentoria || normalizar(x.disciplina) !== disc) continue;
+    if (t.mentoria) {
+      if (x.mentoria?.tipo === 'estudo' && normalizar(x.descricao) === assunto) return x;
+    } else if (tipoTarefa(x) !== 'revisao') return x;
   }
   return null;
 }
 
 export function revisoesDe(todas: Tarefa[], t: Tarefa): Tarefa[] {
-  if (tipoTarefa(t) === 'revisao') return [];
+  if (t.mentoria ? t.mentoria.tipo !== 'estudo' : tipoTarefa(t) === 'revisao') return [];
   return todas.filter((x) => teoriaRevisada(todas, x) === t);
 }
 
@@ -163,7 +208,7 @@ export function plano(d: Dados, desde: string, ate: string): Map<string, TarefaN
     // O que você estudou fica no dia e na hora em que estudou, mesmo que a tarefa não esteja concluída.
     const es = estudosDe(t);
     es.forEach((e, i) => dias.get(e.dia)?.push({ ...t, feita: true, data: e.dia, hora: e.hora, chEfetivaMin: t.estudos?.length ? e.min : t.chEfetivaMin, trecho: { i, n: es.length, parcial: !t.feita } }));
-    if (t.feita) continue;
+    if (!pendente(d, t)) continue;
     // O que falta fica onde você planejou.
     const ps = pedacos(t);
     if (ps.length > 1) for (const p of pedacosNoDia(t, ps as Parte[])) dias.get(p.plano!)?.push(p);
@@ -304,7 +349,8 @@ export function guardarSessao(d: Dados, agora = Date.now()) {
 }
 
 // Último dia em que a tarefa pendente tem estudo.
-export function ultimoDiaDe(t: Tarefa): string | null {
+export function ultimoDiaDe(d: Dados, t: Tarefa): string | null {
+  if (!pendente(d, t)) return null;
   const ps = pedacos(t);
   return ps.length ? ps[ps.length - 1].dia : null;
 }
@@ -404,7 +450,7 @@ export const MIN_PEDACO = 15;
 // contam como ocupados. Hoje, só depois de `agoraMin`.
 export function encaixar(d: Dados, keys: string[], desde: string, agoraMin: number | null = null, h = hoje()): Encaixe {
   const res: Encaixe = { colocadas: [], semEspaco: [] };
-  const fila = keys.map((k) => d.tarefas.find((t) => t.key === k)).filter((t): t is Tarefa => !!t && !t.feita);
+  const fila = keys.map((k) => tarefa(d, k)).filter((t): t is Tarefa => !!t && pendente(d, t));
   if (!fila.length) return res;
   if (!temAgenda(d)) {
     res.semEspaco = fila.map((t) => t.key);
@@ -426,7 +472,7 @@ export function encaixar(d: Dados, keys: string[], desde: string, agoraMin: numb
     if (!vaos.length) continue;
     if (dia === h && agoraMin !== null) vaos = ocupar(vaos, 0, agoraMin);
     // O que você já colocou neste dia ocupa o horário dele (ou, sem horário, o começo do dia).
-    const doDia = d.tarefas.filter((t) => !naFila.has(t.key)).flatMap((t) => pedacos(t).filter((p) => p.dia === dia));
+    const doDia = d.tarefas.filter((t) => !naFila.has(t.key) && pendente(d, t)).flatMap((t) => pedacos(t).filter((p) => p.dia === dia));
     for (const p of doDia.filter((x) => x.hora)) vaos = ocupar(vaos, minDe(p.hora!), minDe(p.hora!) + p.min);
     for (const p of doDia.filter((x) => !x.hora)) {
       let sobra = p.min;
@@ -470,7 +516,7 @@ export function encaixar(d: Dados, keys: string[], desde: string, agoraMin: numb
 export function aReplanejar(d: Dados, desde: string, comAtrasadas: boolean, h = hoje()): Tarefa[] {
   const ordem = new Map(ordenadas(d).map((t, i) => [t.key, i]));
   return d.tarefas
-    .filter((t) => !t.feita && t.plano && (t.plano >= desde || (comAtrasadas && t.plano < h)))
+    .filter((t) => pendente(d, t) && t.plano && (t.plano >= desde || (comAtrasadas && t.plano < h)))
     .sort((a, b) => (a.plano! < b.plano! ? -1 : a.plano! > b.plano! ? 1 : 0)
       || (a.hora ? minDe(a.hora) : Infinity) - (b.hora ? minDe(b.hora) : Infinity)
       || ordem.get(a.key)! - ordem.get(b.key)!);
@@ -490,11 +536,11 @@ export function replanejar(d: Dados, desde: string, comAtrasadas: boolean, agora
 }
 
 export function aPlanejar(d: Dados): Tarefa[] {
-  return ordenadas(d).filter((t) => !t.feita && !t.plano);
+  return pendentes(d).filter((t) => !t.plano);
 }
 
-export function atrasada(t: Tarefa, h = hoje()): boolean {
-  return !t.feita && !!t.plano && t.plano < h;
+export function atrasada(d: Dados, t: Tarefa, h = hoje()): boolean {
+  return pendente(d, t) && !!t.plano && t.plano < h;
 }
 
 export function planoDeHoje(d: Dados): TarefaNoDia[] {
@@ -546,7 +592,7 @@ export function juntar(atual: Dados | null, lida: Leitura): Dados {
 }
 
 export function trilhasNovas(atual: Dados | null, lida: Leitura): number[] {
-  const tem = new Set(atual?.tarefas.map((t) => t.trilha) ?? []);
+  const tem = new Set(atual?.tarefas.filter((t) => !t.mentoria).map((t) => t.trilha) ?? []);
   return [...new Set(lida.tarefas.map((t) => t.trilha))].filter((n) => !tem.has(n)).sort((a, b) => a - b);
 }
 

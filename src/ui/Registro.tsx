@@ -2,8 +2,8 @@ import { useRef, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Estudo } from '../data/model';
 import {
-  dataCurta, diaCurto, disciplinaDaTarefa, ehRevisao, estudosDaSessao, estudosDe, fmtMin, hhmm, hoje, lerMin, minDe, nomeDisciplina, ordenarEstudos, pct,
-  planoDeHoje, proximaAula, restanteMin, rotulo, tarefa,
+  arquivada, dataCurta, diaCurto, disciplinaDaTarefa, ehRevisao, estudosDaSessao, estudosDe, fmtMin, hhmm, hoje, lerMin, minDe, nomeDisciplina, nomeTipo, ordenarEstudos, pct,
+  pendente, planoDeHoje, proximaAula, restanteMin, rotulo, tarefa,
 } from '../data/logica';
 import { comecar } from './Agora';
 import { Shell } from './Shell';
@@ -52,13 +52,20 @@ export function Registro({ tarefaKey }: { tarefaKey: string }) {
   const [q, setQ] = useState(t?.questoes ?? 0);
   const [a, setA] = useState(t?.acertos ?? 0);
   const proxAula = disc ? proximaAula(disc) : null;
-  const [marcar, setMarcar] = useState(!!t && !t.feita && ehRevisao(t) && proxAula !== null);
+  const [marcar, setMarcar] = useState(!!t && !t.mentoria && !t.feita && ehRevisao(t) && proxAula !== null);
   const [aula, setAula] = useState<number | null>(proxAula ?? disc?.aulas[0]?.n ?? null);
 
   if (!t) {
     return (
       <Shell secao="agora" noite>
         <div className="miolo"><p>Tarefa não encontrada. <a href={link('')}>Voltar</a></p></div>
+      </Shell>
+    );
+  }
+  if (arquivada(d, t)) {
+    return (
+      <Shell secao="ciclo">
+        <div className="miolo"><p>— Não farei · <a href={link('ciclo/' + t.key)}>Ver tarefa no histórico</a></p></div>
       </Shell>
     );
   }
@@ -92,7 +99,8 @@ export function Registro({ tarefaKey }: { tarefaKey: string }) {
     if (!(await desbloquear('Para salvar o registro.'))) return;
     const es = estudos();
     alterar(`${rotulo(t)}: ${fmtMin(minutos)} estudadas, sem concluir`, (x) => {
-      const tt = x.tarefas.find((y) => y.key === t.key)!;
+      const tt = tarefa(x, t.key);
+      if (!tt || arquivada(x, tt)) return;
       tt.estudos = es;
       if (x.sessao?.tarefaKey === t.key) x.sessao = null;
     });
@@ -106,7 +114,8 @@ export function Registro({ tarefaKey }: { tarefaKey: string }) {
     const es = estudos();
     const data = es[es.length - 1].dia;
     alterar(`${rotulo(t)} ${t.feita ? 'registro atualizado' : 'concluída'} · ${fmtMin(minutos)}${resumo}`, (x) => {
-      const tt = x.tarefas.find((y) => y.key === t.key)!;
+      const tt = tarefa(x, t.key);
+      if (!tt || arquivada(x, tt)) return;
       Object.assign(tt, { feita: true, data, estudos: es, chEfetivaMin: minutos, questoes: q > 0 ? q : null, acertos: q > 0 ? a : null });
       if (x.sessao?.tarefaKey === t.key) x.sessao = null;
       if (marcar && disc && aula !== null) {
@@ -119,7 +128,8 @@ export function Registro({ tarefaKey }: { tarefaKey: string }) {
           }
         }
       }
-      if (depois === 'seguir' && seguinte) x.sessao = { tarefaKey: seguinte.key, acumuladoMs: 0, rodandoDesde: Date.now() };
+      const proxima = seguinte && tarefa(x, seguinte.key);
+      if (depois === 'seguir' && proxima && pendente(x, proxima)) x.sessao = { tarefaKey: proxima.key, acumuladoMs: 0, rodandoDesde: Date.now() };
     });
     ir('');
   };
@@ -143,6 +153,7 @@ export function Registro({ tarefaKey }: { tarefaKey: string }) {
           <main style={{ display: 'flex', flexWrap: 'wrap', gap: '48px 96px', alignItems: 'flex-start' }}>
             <div style={{ flex: '1 1 440px', display: 'flex', flexDirection: 'column', gap: 36, maxWidth: 620 }}>
               <h1 style={{ fontSize: 44, lineHeight: 1.05 }}>Como foi?</h1>
+              {t.mentoria && <p style={{ margin: 0 }}>{nomeTipo(t)} · {t.descricao}</p>}
               <section aria-label="Quando você estudou" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <span className="rotulo">QUANDO VOCÊ ESTUDOU</span>
                 <div className="trechos">

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import type { Dados, Tarefa } from '../data/model';
 import { useLoja } from '../data/store';
 import {
-  aPlanejar, atrasada, chaveBloco, colocar, dataCurta, diaCurto, ehFolga, encaixar, fmtMin, hhmm, horarios, intervalosDoDia, minDe,
-  minutosDisponiveis, nomeDisciplina, pedacosNoDia, plano, type Posicao, restaurar, rotulo, simularFolgas, somarDias, type TarefaNoDia, temAgenda, ultimoDiaDe,
+  aPlanejar, atrasada, chaveBloco, chaveTrilha, colocar, dataCurta, diaCurto, ehFolga, encaixar, fmtMin, hhmm, horarios, intervalosDoDia, minDe,
+  minutosDisponiveis, nomeDisciplina, nomeTipo, pedacosNoDia, pendente, plano, type Posicao, restaurar, rotulo, rotuloTrilha, simularFolgas, somarDias, type TarefaNoDia, temAgenda, ultimoDiaDe,
 } from '../data/logica';
 import { link } from './rota';
 
@@ -41,7 +41,7 @@ function nomeBloco(t: TarefaNoDia) {
 
 // "estudado 08:00–09:30 · 2º de 3 trechos" no título do bloco.
 function dicaBloco(t: TarefaNoDia) {
-  if (!t.trecho) return t.descricao;
+  if (!t.trecho) return t.mentoria ? `${t.descricao} · ${nomeTipo(t)} · ${fmtMin(t.chMin)}` : t.descricao;
   const quando = t.trecho.parcial ? 'estudo em andamento (tarefa não concluída)' : 'estudado';
   return `${quando}${t.trecho.n > 1 ? ` · trecho ${t.trecho.i + 1} de ${t.trecho.n}` : ''}\n${t.descricao}`;
 }
@@ -114,12 +114,14 @@ export function VistaHorario({ c }: { c: Ctx }) {
               ))}
               {ehFolga(d, dia) && <span className="horario-aviso">imprevisto · sem estudo</span>}
               {pos.get(dia)!.map(({ t, ini, fim: f }) => {
+                const atrasou = atrasada(d, t, h);
+                const horario = t.mentoria && !t.hora ? fmtMin(dur(t)) : `${hhmm(ini)}–${hhmm(f)}`;
                 const estilo = { top: (ini - h0) * PX + 1, height: Math.max(26, (f - ini) * PX - 3) };
                 const conteudo = (
                   <>
                     <span className="mono" style={{ fontSize: 10, display: 'flex', justifyContent: 'space-between', gap: 4 }}>
-                      <span>{hhmm(ini)}–{hhmm(f)}</span>
-                      <span style={{ fontWeight: atrasada(t, h) ? 600 : 400 }}>{atrasada(t, h) ? 'atrasada' : nomeBloco(t)}</span>
+                      <span>{horario}</span>
+                      <span style={{ fontWeight: atrasou ? 600 : 400 }}>{atrasou ? 'atrasada' : nomeBloco(t)}</span>
                     </span>
                     <span style={{ fontSize: 13, fontWeight: 500, lineHeight: 1.2 }}>{nomeDisciplina(d, t)}</span>
                   </>
@@ -134,8 +136,8 @@ export function VistaHorario({ c }: { c: Ctx }) {
                     className={`${classeBloco(c, t, atual)} horario-bloco`}
                     style={estilo}
                     aria-pressed={c.sel === t.key}
-                    aria-label={`${nomeBloco(t)}, ${nomeDisciplina(d, t)}, ${hhmm(ini)}. Arraste para outro dia ou horário, ou clique para mover.`}
-                    title={t.descricao}
+                    aria-label={`${nomeBloco(t)}, ${nomeDisciplina(d, t)}, ${horario}. Arraste para outro dia ou horário, ou clique para mover.`}
+                    title={dicaBloco(t)}
                   >
                     {conteudo}
                   </button>
@@ -201,7 +203,7 @@ export function VistaFila({ c, inicio = c.inicio, comPrevia = true }: { c: Ctx; 
     if (!feito) return;
     const keys = new Set(feito.keys);
     alterar('Encaixe desfeito', (x) => {
-      for (const t of x.tarefas) if (keys.has(t.key) && !t.feita) colocar(t, null);
+      for (const t of x.tarefas) if (keys.has(t.key) && pendente(x, t)) colocar(t, null);
     });
     setFeito(null);
   };
@@ -254,15 +256,16 @@ export function VistaFila({ c, inicio = c.inicio, comPrevia = true }: { c: Ctx; 
                 <span className="fila-agenda" style={{ width: pct(disp) }} />
                 {ts.map((t) => {
                   const w = dur(t);
+                  const atrasou = atrasada(d, t, h);
                   const fora = agenda && aberto && !t.feita && x + w > disp;
                   const props = {
-                    className: `${classeBloco(c, t, atual)} fila-peca${fora ? ' fora' : ''}${atrasada(t, h) ? ' atrasada' : ''}`,
+                    className: `${classeBloco(c, t, atual)} fila-peca${fora ? ' fora' : ''}${atrasou ? ' atrasada' : ''}`,
                     style: { left: `calc(${pct(x)} + 2px)`, width: `calc(${pct(w)} - 4px)` },
-                    title: `${nomeBloco(t)} · ${nomeDisciplina(d, t)} · ${fmtMin(w)}${t.hora ? ' · ' + t.hora : ''}`,
+                    title: `${nomeBloco(t)} · ${nomeDisciplina(d, t)} · ${t.mentoria ? dicaBloco(t) : fmtMin(w)}${t.hora ? ' · ' + t.hora : ''}`,
                   };
                   const miolo = (
                     <>
-                      <span className="mono" style={{ fontSize: 9.5 }}>{atrasada(t, h) ? `${nomeBloco(t)} · atrasada` : nomeBloco(t)}</span>
+                      <span className="mono" style={{ fontSize: 9.5 }}>{atrasou ? `${nomeBloco(t)} · atrasada` : nomeBloco(t)}</span>
                       <span className="fila-nome">{nomeDisciplina(d, t)}</span>
                     </>
                   );
@@ -352,7 +355,7 @@ export function VistaQuatro({ c, irPara }: { c: Ctx; irPara: (semanas: number) =
       x.folgas = (x.folgas ?? []).filter((y) => !fs.has(y));
       for (const a of aplicado.antes) {
         const t = x.tarefas.find((y) => y.key === a.key);
-        if (t && !t.feita) restaurar(t, a);
+        if (t && pendente(x, t)) restaurar(t, a);
       }
     });
     setAplicado(null);
@@ -362,7 +365,7 @@ export function VistaQuatro({ c, irPara }: { c: Ctx; irPara: (semanas: number) =
   const ultimoDia = (() => {
     let m: string | null = null;
     for (const t of d.tarefas) {
-      const u = ultimoDiaDe(t);
+      const u = ultimoDiaDe(d, t);
       if (u && (!m || u > m)) m = u;
     }
     return m;
@@ -407,7 +410,7 @@ export function VistaQuatro({ c, irPara }: { c: Ctx; irPara: (semanas: number) =
                 const ts = doDia(dia);
                 const folga = ehFolga(d, dia) || marcados.includes(dia);
                 const disp = minutosDisponiveis(d, dia);
-                const fimTrilha = ts.find((t) => (!t.parte || t.parte.i === t.parte.n - 1) && !d.tarefas.some((o) => o.trilha === t.trilha && o.key !== t.key && (o.num ?? 0) > (t.num ?? 0)));
+                const fimTrilha = ts.find((t) => (!t.parte || t.parte.i === t.parte.n - 1) && !d.tarefas.some((o) => chaveTrilha(o) === chaveTrilha(t) && o.key !== t.key && (o.num ?? 0) > (t.num ?? 0)));
                 return (
                   <div
                     key={dia}
@@ -427,14 +430,14 @@ export function VistaQuatro({ c, irPara }: { c: Ctx; irPara: (semanas: number) =
                           type="button"
                           {...(t.feita ? {} : c.arrastavel(t, dia))}
                           onClick={(e) => { e.stopPropagation(); if (!t.feita) c.setSel(c.sel === t.key ? null : t.key); }}
-                          className={`q quatro-q${t.feita ? ' feito' : ''}${t.key === atual ? ' agora' : ''}${mudou(t) ? ' mudou' : ''}${c.sel === t.key ? ' sel' : ''}${atrasada(t, h) ? ' atrasada' : ''}`}
+                          className={`q quatro-q${t.feita ? ' feito' : ''}${t.key === atual ? ' agora' : ''}${mudou(t) ? ' mudou' : ''}${c.sel === t.key ? ' sel' : ''}${atrasada(d, t, h) ? ' atrasada' : ''}`}
                           style={{ background: !t.feita && t.key !== atual && !mudou(t) && t.trilha % 2 === 0 ? 'var(--mark-1)' : undefined }}
-                          title={`${nomeBloco(t)} · ${nomeDisciplina(d, t)}${atrasada(t, h) ? ' · atrasada' : ''}`}
+                          title={`${nomeBloco(t)} · ${nomeDisciplina(d, t)}${atrasada(d, t, h) ? ' · atrasada' : ''}`}
                           aria-label={`${rotulo(t)}, ${nomeDisciplina(d, t)}`}
                         />
                       ))}
                     </span>
-                    {fimTrilha && <span className="muted" style={{ fontSize: 11 }}>fim da trilha {fimTrilha.trilha}</span>}
+                    {fimTrilha && <span className="muted" style={{ fontSize: 11 }}>{fimTrilha.mentoria ? 'fim da semana de mentoria' : `fim da trilha ${fimTrilha.trilha}`}</span>}
                     {ultimoDia === dia && !sim && <span style={{ fontSize: 11 }}>fim do plano</span>}
                   </div>
                 );

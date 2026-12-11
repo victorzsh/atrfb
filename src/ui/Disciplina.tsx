@@ -1,7 +1,7 @@
 import { useDados, useLoja } from '../data/store';
 import type { Aula } from '../data/model';
 import { MODULOS } from '../data/config';
-import { disciplinaDaTarefa, ordenadas, pct, rotulo } from '../data/logica';
+import { arquivada, disciplinaDaTarefa, nomeTipo, ordenadas, pct, rotulo } from '../data/logica';
 import { alternarAula, nivel } from './Mapa';
 import { Shell } from './Shell';
 import { link } from './rota';
@@ -115,10 +115,10 @@ export function Disciplina({ chave }: { chave: string }) {
             <span className="rotulo" style={{ paddingBottom: 8, borderBottom: '1px solid var(--ink)', color: 'var(--ink)' }}>No ciclo</span>
             {tarefas.length === 0 && <span className="muted" style={{ fontSize: 14 }}>Nenhuma tarefa desta disciplina nas trilhas importadas.</span>}
             {tarefas.map((t) => (
-              <a key={t.key} href={link('ciclo/' + t.key)} style={{ display: 'grid', gridTemplateColumns: '64px 48px minmax(0, 1fr)', gap: 10, fontSize: 13, textDecoration: 'none', color: t.feita ? 'var(--ink)' : 'var(--muted)' }}>
+              <a key={t.key} href={link('ciclo/' + t.key)} style={{ display: 'grid', gridTemplateColumns: '64px 58px minmax(0, 1fr)', gap: 10, fontSize: 13, textDecoration: 'none', color: t.feita ? 'var(--ink)' : 'var(--muted)' }}>
                 <span className="mono">{rotulo(t)}</span>
-                <span className="mono muted">TR {t.trilha}</span>
-                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.descricao}</span>
+                <span className="mono muted">{t.mentoria ? 'Mentoria' : `TR ${t.trilha}`}</span>
+                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{arquivada(d, t) ? 'Não farei · ' : t.mentoria ? `${nomeTipo(t)} · ` : ''}{t.descricao}</span>
               </a>
             ))}
           </aside>

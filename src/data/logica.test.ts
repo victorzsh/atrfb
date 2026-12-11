@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, guardarSessao, hoje, horarios, minutosPorDia, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa } from './logica';
+import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, gruposDeTrilha, guardarSessao, hoje, horarios, juntar, minutosPorDia, nomeTipo, ordenadas, pendentes, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa, trilhasNovas, ultimoDiaDe } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
   return { key: `1:${n}`, trilha: 1, num: n, disciplina: 'PORTUGUÊS', descricao: '', chMin: 90, feita: false, data: null, chEfetivaMin: null, questoes: null, acertos: null, row: n, ...extra };
@@ -44,8 +44,62 @@ describe('plano da semana', () => {
   it('a tarefa planejada para um dia que passou continua lá, atrasada', () => {
     const d = dados([tarefa(1, { plano: ontem })]);
     expect(nums(plano(d, ontem, h), ontem)).toEqual([1]);
-    expect(atrasada(d.tarefas[0])).toBe(true);
+    expect(atrasada(d, d.tarefas[0])).toBe(true);
     expect(aPlanejar(d)).toEqual([]);
+  });
+});
+
+describe('transição para a mentoria', () => {
+  const sexta = '2026-12-11';
+  const sabado = '2026-12-12';
+  const marco = tarefa(78, { feita: true, data: '2026-12-10', chEfetivaMin: 50 });
+  const antigaComDia = tarefa(79, { plano: sexta, hora: '08:00', estudos: [{ dia: '2026-12-10', hora: '18:00', min: 20 }] });
+  const antigaSemDia = tarefa(80);
+  const mentoria = (num: number, extra: Partial<Tarefa> = {}) => tarefa(num, {
+    key: `mentoria:2026-12-06:${num}`,
+    mentoria: { semana: '2026-12-06', tipo: 'estudo' },
+    descricao: 'Crase',
+    ...extra,
+  });
+  const primeiro = mentoria(1, { plano: sexta });
+  const segundo = mentoria(2, { plano: sexta });
+  const terceiro = mentoria(3);
+  const d: Dados = {
+    ...dados([segundo, antigaComDia, terceiro, marco, antigaSemDia, primeiro]),
+    preEditalEncerrado: { tarefaKey: marco.key, dia: marco.data! },
+    agenda: [[], [], [], [], [{ inicio: '08:00', fim: '09:30' }], [], []],
+  };
+
+  it('mantém o estudo real e tira só as antigas pendências das filas e dos horários', () => {
+    const semana = plano(d, '2026-12-10', sabado);
+    expect(semana.get('2026-12-10')!.map((t) => t.key)).toEqual([antigaComDia.key, marco.key]);
+    expect(semana.get(sexta)!.map((t) => t.key)).toEqual([primeiro.key, segundo.key]);
+    expect(minutosPorDia(d).get('2026-12-10')).toBe(70);
+    expect(pendentes(d)).toEqual([primeiro, segundo, terceiro]);
+    expect(aPlanejar(d)).toEqual([terceiro]);
+    expect(atrasada(d, antigaComDia, sabado)).toBe(false);
+    expect(atrasada(d, primeiro, sabado)).toBe(true);
+    expect(ultimoDiaDe(d, antigaComDia)).toBeNull();
+    expect(replanejar(d, sexta, true, null, sabado).antes.map((p) => p.key)).toEqual([primeiro.key, segundo.key]);
+    const semNovasMarcadas = { ...d, tarefas: [marco, antigaComDia, antigaSemDia, terceiro] };
+    expect(encaixar(semNovasMarcadas, [antigaSemDia.key, terceiro.key], sexta, null, sexta).colocadas).toMatchObject([
+      { key: terceiro.key, dia: sexta, hora: '08:00' },
+    ]);
+  });
+
+  it('reaproveita o edital sem misturar grupos, revisões ou importação da planilha', () => {
+    const revisao = mentoria(4, { mentoria: { semana: '2026-12-06', tipo: 'revisao' } });
+    const outroAssunto = mentoria(3, { descricao: 'Regência' });
+    const resumo = mentoria(5, { mentoria: { semana: '2026-12-06', tipo: 'resumo' } });
+    const tarefas = ordenadas({ ...d, tarefas: [marco, primeiro, outroAssunto, revisao, resumo] });
+    expect(teoriaRevisada(tarefas, revisao)).toBe(primeiro);
+    expect(nomeTipo(resumo)).toBe('resumo/mapa mental');
+    expect([...gruposDeTrilha(tarefas).values()].map((ts) => ts.length)).toEqual([1, 4]);
+    const nova = { disciplinas: [], tarefas: [tarefa(1)] };
+    expect(trilhasNovas(dados([primeiro]), nova)).toEqual([1]);
+    const atualizada = juntar(d, nova);
+    expect(atualizada.preEditalEncerrado).toEqual(d.preEditalEncerrado);
+    expect(atualizada.tarefas.find((t) => t.key === primeiro.key)).toEqual(primeiro);
   });
 });
 

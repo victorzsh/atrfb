@@ -18,11 +18,13 @@ export interface Disciplina {
   aulas: Aula[];
 }
 
+export type TipoMentoria = 'estudo' | 'revisao' | 'resumo' | 'exercicio';
+
 export interface Tarefa {
-  key: string; // "1:24" ou "1:EXTRA"
+  key: string; // "1:24", "1:EXTRA" ou "mentoria:2026-12-06:1"
   trilha: number;
   num: number | null; // null = EXTRA (limpe os erros)
-  disciplina: string; // como está na aba CICLO
+  disciplina: string;
   descricao: string;
   chMin: number; // carga horária proposta, em minutos
   feita: boolean;
@@ -30,7 +32,8 @@ export interface Tarefa {
   chEfetivaMin: number | null;
   questoes: number | null;
   acertos: number | null;
-  row: number; // linha na aba CICLO
+  row: number; // linha na aba CICLO ou posição na semana da mentoria
+  mentoria?: { semana: string; tipo: TipoMentoria }; // domingo de origem, mesmo após mover a tarefa
   plano?: string | null; // dia em que você colocou a tarefa na Semana (AAAA-MM-DD)
   hora?: string | null; // início no dia ("08:00"), quando encaixada na agenda
   partes?: Parte[] | null; // quando a tarefa foi dividida entre janelas ou dias; a primeira é plano/hora
@@ -78,6 +81,7 @@ export interface Dados {
   folgas?: string[]; // datas sem estudo por imprevisto ("2026-11-03")
   disciplinas: Disciplina[];
   tarefas: Tarefa[];
+  preEditalEncerrado?: { tarefaKey: string; dia: string };
   sessao: Sessao | null;
   notas: Nota[];
 }

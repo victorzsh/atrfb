@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Tarefa } from '../data/model';
-import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, domingoDaSemana, fmtMin, hhmm, hoje, minDe, nomeDisciplina, plano, restanteMin, rotulo, somarDias, trilhas } from '../data/logica';
+import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, domingoDaSemana, fmtMin, gruposDeTrilha, hhmm, hoje, minDe, nomeDisciplina, nomeTipo, pendente, plano, restanteMin, rotulo, rotuloTrilha, somarDias, tarefa } from '../data/logica';
 import { EditorAgenda, PainelEncaixe, PainelReplanejar } from './Agenda';
 import { Shell } from './Shell';
 import { type Ctx, type Vista, VistaFila, VistaHorario, VistaQuatro } from './SemanaVistas';
@@ -34,7 +34,7 @@ export function Semana() {
   const fim = somarDias(inicio, 6);
   const dias = plano(d, inicio, fim);
   const soltas = aPlanejar(d);
-  const selecionada = sel ? d.tarefas.find((t) => t.key === sel && !t.feita) : undefined;
+  const selecionada = sel ? d.tarefas.find((t) => t.key === sel && pendente(d, t)) : undefined;
   const atual = d.sessao?.tarefaKey;
 
   let feitoMin = 0;
@@ -47,7 +47,7 @@ export function Semana() {
       planejadoMin += t.feita ? t.chEfetivaMin ?? t.chMin : t.chMin;
     }
   const planejadas = planejadasKeys.size;
-  const atrasadas = d.tarefas.filter((t) => atrasada(t, h)).length;
+  const atrasadas = d.tarefas.filter((t) => atrasada(d, t, h)).length;
   const pendentesNaSemana = [...new Map([...dias.values()].flat().filter((t) => !t.feita).map((t) => [t.key, t])).values()];
 
   const setVista = (v: Vista) => {
@@ -59,10 +59,12 @@ export function Semana() {
     // O bloco arrastado muda de coluna e o navegador nem sempre avisa o fim do arrasto.
     setArrastando(null);
     setAlvo(null);
+    if (!pendente(d, t)) return;
     if (dia !== null && dia < h) return;
     if ((t.plano ?? null) === dia && (t.hora ?? null) === hora && !t.partes) return setSel(null);
     alterar(dia ? `${rotulo(t)} planejada para ${diaCurto(dia)} ${dataCurta(dia)}${hora ? ' às ' + hora : ''}` : `${rotulo(t)} sem dia`, (x) => {
-      colocar(x.tarefas.find((y) => y.key === t.key)!, dia ? { dia, hora } : null);
+      const atual = tarefa(x, t.key);
+      if (atual && pendente(x, atual)) colocar(atual, dia ? { dia, hora } : null);
     });
     setSel(null);
   };
@@ -100,7 +102,7 @@ export function Semana() {
     if (!confirm(`Tirar as ${pendentesNaSemana.length} tarefas pendentes desta semana? Elas voltam para “A planejar”.`)) return;
     const keys = new Set(pendentesNaSemana.map((t) => t.key));
     alterar(`Semana de ${dataCurta(inicio)} limpa`, (x) => {
-      for (const t of x.tarefas) if (keys.has(t.key)) colocar(t, null);
+      for (const t of x.tarefas) if (keys.has(t.key) && pendente(x, t)) colocar(t, null);
     });
   };
 
@@ -137,7 +139,7 @@ export function Semana() {
       <span className="mono" style={{ fontSize: 11, display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: '2px 6px' }}>
         <span style={{ whiteSpace: 'nowrap' }}>{t.hora && dia ? `${t.hora}–${hhmm(minDe(t.hora) + restanteMin(t))}` : `${rotulo(t)} · ${fmtMin(restanteMin(t))}`}</span>
         {t.hora && dia && <span style={{ whiteSpace: 'nowrap' }}>{rotulo(t)}</span>}
-        {atrasada(t, h) && <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>atrasada</span>}
+        {atrasada(d, t, h) && <span style={{ whiteSpace: 'nowrap', fontWeight: 600 }}>atrasada</span>}
       </span>
       <span style={{ fontSize: compacto ? 13 : 14, fontWeight: 500, lineHeight: 1.2 }}>{nomeDisciplina(d, t)}</span>
     </button>
@@ -194,12 +196,10 @@ export function Semana() {
               </button>
             )}
           </div>
-          {trilhas(d).map((n) => {
-            const ts = soltas.filter((t) => t.trilha === n);
-            if (!ts.length) return null;
+          {[...gruposDeTrilha(soltas)].map(([chave, ts]) => {
             return (
-              <div key={n} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span className="rotulo">Trilha {n} · {ts.length} {ts.length === 1 ? 'tarefa' : 'tarefas'}</span>
+              <div key={chave} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <span className="rotulo">{ts[0].mentoria && 'Mentoria · '}{rotuloTrilha(ts[0])} · {ts.length} {ts.length === 1 ? 'tarefa' : 'tarefas'}</span>
                 <div className="soltas">{ts.map((t) => bloco(t, null, true))}</div>
               </div>
             );
@@ -209,7 +209,7 @@ export function Semana() {
 
       {selecionada && (
         <div className="barra-mover" role="region" aria-label="Mover tarefa">
-          <span style={{ fontWeight: 600 }}>{rotulo(selecionada)} · {nomeDisciplina(d, selecionada)}</span>
+          <span style={{ fontWeight: 600 }}>{rotulo(selecionada)} · {nomeDisciplina(d, selecionada)}{selecionada.mentoria ? ` · ${nomeTipo(selecionada)} · ${selecionada.descricao}` : ''}</span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }} role="group" aria-label="Mover para o dia">
             {[...dias.keys()].filter((dia) => dia >= h).map((dia) => (
               <button key={dia} type="button" className={`btn btn-peq ${selecionada.plano === dia ? 'btn-ink' : 'btn-linha'}`} style={{ padding: '0 10px', textTransform: 'capitalize' }} onClick={() => mover(selecionada, dia)}>

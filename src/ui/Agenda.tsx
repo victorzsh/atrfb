@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Intervalo } from '../data/model';
-import { aPlanejar, aReplanejar, atrasada, colocar, dataCurta, deIso, diaCurto, DIAS_SEMANA, encaixar, fmtMin, hhmm, hoje, minDe, type Posicao, replanejar, restaurar, rotulo, somarDias, temAgenda, trilhas, ultimoDiaDe } from '../data/logica';
+import { aPlanejar, aReplanejar, atrasada, chaveTrilha, colocar, dataCurta, deIso, diaCurto, DIAS_SEMANA, encaixar, fmtMin, gruposDeTrilha, hhmm, hoje, minDe, pendente, type Posicao, replanejar, restaurar, rotulo, rotuloTrilha, somarDias, temAgenda, ultimoDiaDe } from '../data/logica';
 
 const vazia = (): Intervalo[][] => Array.from({ length: 7 }, () => []);
 
@@ -79,8 +79,11 @@ export function PainelEncaixe({ desdeSugerido, abrirAgenda }: { desdeSugerido: s
   const d = useDados();
   const { alterar } = useLoja();
   const soltas = aPlanejar(d);
-  const opcoes = trilhas(d).map((n) => ({ n, qtd: soltas.filter((t) => t.trilha === n).length })).filter((o) => o.qtd > 0);
-  const [qual, setQual] = useState<string>(opcoes[0] ? String(opcoes[0].n) : 'todas');
+  const opcoes = [...gruposDeTrilha(soltas)].map(([chave, ts]) => ({
+    chave, qtd: ts.length, nome: `${ts[0].mentoria ? 'Mentoria · ' : ''}${rotuloTrilha(ts[0])}`,
+  }));
+  const [escolhida, setQual] = useState<string | null>(null);
+  const qual = escolhida && (escolhida === 'todas' || opcoes.some((o) => o.chave === escolhida)) ? escolhida : opcoes[0]?.chave ?? 'todas';
   const [desde, setDesde] = useState(desdeSugerido);
   const [ultimo, setUltimo] = useState<{ keys: string[]; msg: string } | null>(null);
 
@@ -94,7 +97,7 @@ export function PainelEncaixe({ desdeSugerido, abrirAgenda }: { desdeSugerido: s
   }
 
   const fazer = () => {
-    const alvo = qual === 'todas' ? soltas : soltas.filter((t) => String(t.trilha) === qual);
+    const alvo = qual === 'todas' ? soltas : soltas.filter((t) => chaveTrilha(t) === qual);
     if (!alvo.length) return;
     const agora = new Date();
     const r = encaixar(d, alvo.map((t) => t.key), desde, desde <= hoje() ? agora.getHours() * 60 + agora.getMinutes() : null);
@@ -102,7 +105,7 @@ export function PainelEncaixe({ desdeSugerido, abrirAgenda }: { desdeSugerido: s
       setUltimo({ keys: [], msg: 'Nenhuma tarefa coube nos horários livres.' });
       return;
     }
-    const nome = qual === 'todas' ? 'Tarefas sem dia' : `Trilha ${qual}`;
+    const nome = opcoes.find((o) => o.chave === qual)?.nome ?? 'Tarefas sem dia';
     alterar(`${nome} encaixada na agenda (${r.colocadas.length} tarefas)`, (x) => {
       for (const c of r.colocadas) colocar(x.tarefas.find((t) => t.key === c.key)!, c);
     });
@@ -120,7 +123,7 @@ export function PainelEncaixe({ desdeSugerido, abrirAgenda }: { desdeSugerido: s
     if (!ultimo) return;
     const keys = new Set(ultimo.keys);
     alterar('Encaixe desfeito', (x) => {
-      for (const t of x.tarefas) if (keys.has(t.key) && !t.feita) colocar(t, null);
+      for (const t of x.tarefas) if (keys.has(t.key) && pendente(x, t)) colocar(t, null);
     });
     setUltimo(null);
   };
@@ -138,7 +141,7 @@ export function PainelEncaixe({ desdeSugerido, abrirAgenda }: { desdeSugerido: s
           <label className="campo-rotulo">
             O QUE
             <select className="campo" style={{ width: 'auto', minWidth: 220, textAlign: 'left', fontFamily: 'var(--sans)' }} value={qual} onChange={(e) => setQual(e.target.value)}>
-              {opcoes.map((o) => <option key={o.n} value={o.n}>Trilha {o.n} ({o.qtd} sem dia)</option>)}
+              {opcoes.map((o) => <option key={o.chave} value={o.chave}>{o.nome} ({o.qtd} sem dia)</option>)}
               {opcoes.length > 1 && <option value="todas">Todas sem dia ({soltas.length})</option>}
             </select>
           </label>
@@ -179,10 +182,13 @@ export function PainelReplanejar({ aviso, abrirAgenda }: { aviso?: boolean; abri
   const [ultimo, setUltimo] = useState<{ antes: Posicao[]; msg: string } | null>(null);
 
   const alvo = aReplanejar(d, desde, comAtrasadas, h);
-  const nAtrasadas = d.tarefas.filter((t) => atrasada(t, h)).length;
+  const nAtrasadas = d.tarefas.filter((t) => atrasada(d, t, h)).length;
   const feitas = d.tarefas.filter((t) => t.feita).length;
   const folgas = [...(d.folgas ?? [])].filter((x) => x >= h).sort();
-  const fimAntes = alvo.reduce((m, t) => (ultimoDiaDe(t)! > m ? ultimoDiaDe(t)! : m), '');
+  const fimAntes = alvo.reduce((m, t) => {
+    const dia = ultimoDiaDe(d, t);
+    return dia && dia > m ? dia : m;
+  }, '');
 
   const fazer = () => {
     const r = replanejar(d, desde, comAtrasadas, desde <= h ? agoraMin() : null, h);
@@ -210,7 +216,7 @@ export function PainelReplanejar({ aviso, abrirAgenda }: { aviso?: boolean; abri
     alterar('Replanejamento desfeito', (x) => {
       for (const a of ultimo.antes) {
         const t = x.tarefas.find((y) => y.key === a.key);
-        if (t && !t.feita) restaurar(t, a);
+        if (t && pendente(x, t)) restaurar(t, a);
       }
     });
     setUltimo(null);
