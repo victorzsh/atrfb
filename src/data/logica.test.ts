@@ -1,4 +1,5 @@
 import type { Dados, Tarefa } from './model';
+import { medirAnalytics } from './analytics';
 import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, gruposDeTrilha, guardarSessao, hoje, horarios, juntar, minutosPorDia, nomeTipo, ordenadas, pendentes, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa, trilhasNovas, ultimoDiaDe } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
@@ -10,6 +11,44 @@ function dados(tarefas: Tarefa[]): Dados {
 }
 
 const nums = (m: Map<string, Tarefa[]>, dia: string) => (m.get(dia) ?? []).map((t) => t.num);
+
+describe('filtros do Analytics', () => {
+  const h = '2026-01-04'; // domingo
+  const d = dados([
+    tarefa(1, { feita: true, data: '2025-12-31', chEfetivaMin: 60, questoes: 10, acertos: 9 }),
+    tarefa(2, { feita: true, data: '2026-01-03', chEfetivaMin: 30, questoes: 5, acertos: 4 }),
+    tarefa(3, { feita: true, data: h, questoes: 20, acertos: 12, estudos: [
+      { dia: '2026-01-03', hora: '23:30', min: 30 },
+      { dia: h, hora: '00:00', min: 20 },
+    ] }),
+    tarefa(4, { estudos: [{ dia: h, hora: null, min: 10 }] }),
+    tarefa(5, { feita: true, data: '2026-01-05', chEfetivaMin: 90, questoes: 15, acertos: 15 }),
+  ]);
+
+  it('filtra hoje pelo dia dos trechos e das questões registradas', () => {
+    expect(medirAnalytics(d, 'hoje', h)).toMatchObject({
+      inicio: h, fim: h, minTotal: 30, qTotal: 20, aTotal: 12,
+      pontos: [{ dia: h, min: 30, q: 20, a: 12 }],
+    });
+  });
+
+  it('vira a semana no domingo e agrupa o histórico pela mesma regra', () => {
+    expect(medirAnalytics(d, 'semana', h)).toMatchObject({ inicio: h, fim: '2026-01-10', minTotal: 30, qTotal: 20 });
+    expect(medirAnalytics(d, 'semana', h, -1)).toMatchObject({
+      inicio: '2025-12-28', fim: '2026-01-03', minTotal: 120, qTotal: 15,
+    });
+    expect(medirAnalytics(d, 4, h).pontos).toEqual([
+      { dia: '2025-12-28', min: 120, q: 15, a: 13 },
+      { dia: h, min: 30, q: 20, a: 12 },
+    ]);
+  });
+
+  it('usa meses do calendário, inclusive dezembro e fevereiro bissexto', () => {
+    expect(medirAnalytics(d, 'mes', h)).toMatchObject({ inicio: '2026-01-01', fim: '2026-01-31', minTotal: 90, qTotal: 25 });
+    expect(medirAnalytics(d, 'mes', h, -1)).toMatchObject({ inicio: '2025-12-01', fim: '2025-12-31', minTotal: 60, qTotal: 10 });
+    expect(medirAnalytics(dados([]), 'mes', '2024-03-31', -1)).toMatchObject({ inicio: '2024-02-01', fim: '2024-02-29', minTotal: 0, qTotal: 0 });
+  });
+});
 
 describe('plano da semana', () => {
   const h = hoje();

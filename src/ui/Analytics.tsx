@@ -1,199 +1,202 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
+import { medirAnalytics, type JanelaAnalytics } from '../data/analytics';
 import { useDados } from '../data/store';
-import { contagemMapa, dataCurta, deIso, fmtMin, hoje, minutosPorDia, nomeDisciplina, pct, segundaDaSemana, somarDias } from '../data/logica';
+import { contagemMapa, dataCurta, deIso, diaCurto, domingoDaSemana, fmtMin, hoje, nomeDisciplina, pct, somarDias } from '../data/logica';
 import { Shell } from './Shell';
 
-const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
+const JANELAS: [JanelaAnalytics, string][] = [
+  ['hoje', 'Hoje'], ['semana', 'Semana'], ['mes', 'Mês'], [4, '4 sem'], [8, '8 sem'], ['tudo', 'Tudo'],
+];
+const MES_ANO = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+
+function dataComAno(dia: string) {
+  return `${dataCurta(dia)} ${deIso(dia).getFullYear()}`;
+}
+
+function rotuloPeriodo(inicio: string, fim: string, janela: JanelaAnalytics) {
+  if (janela === 'mes') return MES_ANO.format(deIso(inicio));
+  if (inicio === fim) return dataComAno(inicio);
+  const primeiro = deIso(inicio).getFullYear() === deIso(fim).getFullYear() ? dataCurta(inicio) : dataComAno(inicio);
+  return `${primeiro} a ${dataComAno(fim)}`;
+}
 
 export function Analytics() {
   const d = useDados();
-  const [janela, setJanela] = useState<4 | 8 | 0>(8);
+  const [janela, setJanela] = useState<JanelaAnalytics>(8);
+  const [deslocamento, setDeslocamento] = useState(0);
   const h = hoje();
-  const feitas = d.tarefas.filter((t) => t.feita && t.data);
-  // Horas: pelos dias em que você estudou de fato (uma tarefa pode ter sido estudada em vários dias).
-  const minPorDia = minutosPorDia(d);
-  const minEntre = (a: string, b: string) => [...minPorDia].reduce((x, [dia, m]) => (dia >= a && dia < b ? x + m : x), 0);
-
-  // Semanas com estudo, da primeira até a atual.
-  const primeira = [...feitas.map((t) => t.data!), ...minPorDia.keys()].reduce((m, x) => (x < m ? x : m), h);
-  const todasSemanas: string[] = [];
-  for (let s = segundaDaSemana(primeira); s <= h; s = somarDias(s, 7)) todasSemanas.push(s);
-  const semanas = janela ? todasSemanas.slice(-janela) : todasSemanas;
-  const desde = semanas[0];
-  const naJanela = feitas.filter((t) => t.data! >= desde);
-
-  const porSemana = semanas.map((s) => {
-    const ts = feitas.filter((t) => t.data! >= s && t.data! < somarDias(s, 7));
-    const min = minEntre(s, somarDias(s, 7));
-    const q = ts.reduce((x, t) => x + (t.questoes ?? 0), 0);
-    const a = ts.reduce((x, t) => x + (t.acertos ?? 0), 0);
-    return { s, min, q, a };
-  });
-  const maxMin = Math.max(60, ...porSemana.map((x) => x.min)) * 1.1;
-
-  const minTotal = minEntre(desde, somarDias(h, 1));
-  const qTotal = naJanela.reduce((x, t) => x + (t.questoes ?? 0), 0);
-  const aTotal = naJanela.reduce((x, t) => x + (t.acertos ?? 0), 0);
+  const { inicio, fim, ate, minPorDia, tarefas, pontos, minTotal, qTotal, aTotal, agruparPorSemana } = medirAnalytics(d, janela, h, deslocamento);
+  const maxMin = Math.max(60, ...pontos.map((x) => x.min)) * 1.1;
   const { feitas: aulasFeitas, total: aulasTotal } = contagemMapa(d);
+  const navegavel = janela === 'semana' || janela === 'mes';
 
-  // Dias seguidos estudando, contando de hoje (ou ontem, se hoje ainda não teve estudo).
   const comEstudo = new Set([...minPorDia].filter(([, m]) => m > 0).map(([dia]) => dia));
   let seq = 0;
   for (let x = comEstudo.has(h) ? h : somarDias(h, -1); comEstudo.has(x); x = somarDias(x, -1)) seq++;
 
-  // Acerto por disciplina, do pior para o melhor.
   const porDisc = new Map<string, { q: number; a: number }>();
-  for (const t of naJanela) {
+  for (const t of tarefas) {
     if (!t.questoes) continue;
-    const n = nomeDisciplina(d, t);
-    const v = porDisc.get(n) ?? { q: 0, a: 0 };
-    v.q += t.questoes;
-    v.a += t.acertos ?? 0;
-    porDisc.set(n, v);
+    const nome = nomeDisciplina(d, t);
+    const total = porDisc.get(nome) ?? { q: 0, a: 0 };
+    total.q += t.questoes;
+    total.a += t.acertos ?? 0;
+    porDisc.set(nome, total);
   }
-  const discs = [...porDisc.entries()].map(([nome, v]) => ({ nome, ...v, p: pct(v.a, v.q) })).sort((x, y) => x.p - y.p);
+  const discs = [...porDisc].map(([nome, v]) => ({ nome, ...v, p: pct(v.a, v.q) })).sort((x, y) => x.p - y.p);
 
-  const comQuestoes = porSemana.filter((x) => x.q > 0);
-  const y = (p: number) => 220 - ((p - 30) / 70) * 220;
+  const comQuestoes = pontos.map((ponto, i) => ({ ...ponto, x: (i + 0.5) / pontos.length })).filter((x) => x.q > 0);
+  const y = (p: number) => (1 - p / 100) * 220;
+  const gradeGrafico = { '--pontos': pontos.length } as CSSProperties;
+  const passoEixo = pontos.length <= 8 ? 1 : Math.ceil(pontos.length / 6);
+  const eixo = (
+    <div className="eixo" style={gradeGrafico} aria-hidden="true">
+      {pontos.map(({ dia }, i) => i % passoEixo === 0
+        && <span key={dia} style={{ gridColumn: i + 1 }}>{janela === 'semana' ? diaCurto(dia) : dataCurta(dia)}</span>)}
+    </div>
+  );
+  const pontoAtual = agruparPorSemana ? domingoDaSemana(h) : h;
 
-  // Constância: 12 semanas, um quadrado por dia.
-  const ini = somarDias(segundaDaSemana(h), -77);
-  const nivel = (m: number) => (m <= 0 ? 0 : m < 120 ? 1 : m < 240 ? 2 : 3);
+  const limiteCalor = somarDias(domingoDaSemana(ate), -77);
+  const semanasCalor: string[] = [];
+  for (let dia = domingoDaSemana(inicio > limiteCalor ? inicio : limiteCalor); dia <= ate; dia = somarDias(dia, 7)) {
+    semanasCalor.push(dia);
+  }
   const cores = ['transparent', 'var(--mark-1)', 'var(--mark-2)', 'var(--mark)'];
 
   return (
     <Shell secao="analytics">
       <div className="miolo" style={{ gap: 40 }}>
-        <header style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+        <header className="analytics-cab">
           <h1 className="titulo" style={{ fontSize: 44 }}>Analytics</h1>
-          <div className="grupo-seg mono" role="group" aria-label="Período" style={{ marginLeft: 'auto' }}>
-            {([[4, '4 SEM'], [8, '8 SEM'], [0, 'TUDO']] as const).map(([k, r]) => (
-              <button key={k} type="button" className={janela === k ? 'on' : ''} onClick={() => setJanela(k)}>{r}</button>
+          <div className="grupo-seg mono analytics-filtros" role="group" aria-label="Período">
+            {JANELAS.map(([k, rotulo]) => (
+              <button key={k} type="button" className={janela === k ? 'on' : ''} aria-pressed={janela === k}
+                onClick={() => { setJanela(k); setDeslocamento(0); }}>{rotulo}</button>
             ))}
+          </div>
+          <div className="analytics-periodo" role="group" aria-label="Intervalo de datas">
+            {navegavel && (
+              <button type="button" className="btn btn-linha btn-peq" aria-label={janela === 'semana' ? 'Semana anterior' : 'Mês anterior'}
+                onClick={() => setDeslocamento((n) => n - 1)}>←</button>
+            )}
+            <span aria-live="polite">{rotuloPeriodo(inicio, fim, janela)}</span>
+            {navegavel && (
+              <button type="button" className="btn btn-linha btn-peq" aria-label={janela === 'semana' ? 'Próxima semana' : 'Próximo mês'}
+                disabled={deslocamento === 0} onClick={() => setDeslocamento((n) => Math.min(0, n + 1))}>→</button>
+            )}
           </div>
         </header>
 
         <section className="resumo" aria-label="Resumo">
-          <div><strong>{fmtMin(minTotal).replace(/h00$/, 'h')}</strong><span>estudadas {janela ? `em ${semanas.length} ${semanas.length === 1 ? 'semana' : 'semanas'}` : 'no total'}</span></div>
+          <div><strong>{fmtMin(minTotal).replace(/h00$/, 'h')}</strong><span>{janela === 'hoje' ? 'estudadas hoje' : 'estudadas no período'}</span></div>
           <div><strong>{qTotal ? pct(aTotal, qTotal) : '—'}<small>{qTotal ? '%' : ''}</small></strong><span>{qTotal ? `de acerto em ${qTotal} questões` : 'nenhuma questão registrada'}</span></div>
-          <div><strong>{aulasFeitas}<small>/{aulasTotal}</small></strong><span>aulas com teoria + revisão</span></div>
-          <div><strong>{seq}<small> {seq === 1 ? 'dia' : 'dias'}</small></strong><span>seguidos estudando</span></div>
+          <div><strong>{aulasFeitas}<small>/{aulasTotal}</small></strong><span>aulas com teoria + revisão no Mapa (total)</span></div>
+          <div><strong>{seq}<small> {seq === 1 ? 'dia' : 'dias'}</small></strong><span>{seq === 1 ? 'seguido' : 'seguidos'} estudando (sequência atual)</span></div>
         </section>
 
-        {feitas.length === 0 ? (
-          <div className="vazio">Os gráficos aparecem quando você registrar as primeiras tarefas (data e tempo efetivo). Tudo aqui sai do que você registra no Agora ou no Ciclo.</div>
+        {minTotal === 0 && qTotal === 0 ? (
+          <div className="vazio">Nenhum tempo de estudo ou questão registrada neste período.</div>
         ) : (
           <div className="duas">
-            <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12 }}>
-                <h2 className="sub">Horas por semana</h2>
-                <span className="muted" style={{ fontSize: 13 }}>tempo efetivo registrado; a semana atual em amarelo</span>
+            <section className="analytics-painel">
+              <div className="analytics-titulo">
+                <h2 className="sub">{janela === 'hoje' ? 'Tempo de estudo hoje' : agruparPorSemana ? 'Horas por semana' : 'Horas por dia'}</h2>
+                <span className="muted">tempo efetivo registrado</span>
               </div>
-              <div className="grafico-barras">
-                {porSemana.map((x) => (
-                  <div
-                    key={x.s}
-                    className="barra"
-                    title={`Semana de ${dataCurta(x.s)}: ${fmtMin(x.min)}`}
-                    style={{ height: `${(x.min / maxMin) * 100}%`, background: x.s === segundaDaSemana(h) ? 'var(--mark)' : 'var(--chart)' }}
-                  />
+              <div className="grafico-barras" style={gradeGrafico}>
+                {pontos.map((ponto) => (
+                  <div key={ponto.dia} className="barra"
+                    title={ponto.dia <= ate ? `${dataComAno(ponto.dia)} · ${fmtMin(ponto.min)}` : undefined}
+                    style={{
+                      height: `${(ponto.min / maxMin) * 100}%`,
+                      background: ponto.dia > ate ? 'transparent' : ponto.dia === pontoAtual ? 'var(--mark)' : 'var(--chart)',
+                    }} />
                 ))}
               </div>
-              <div className="eixo">{porSemana.map((x) => <span key={x.s}>{dataCurta(x.s)}</span>)}</div>
+              {eixo}
             </section>
 
-            <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12 }}>
-                <h2 className="sub">Acerto ao longo do tempo</h2>
-                <span className="muted" style={{ fontSize: 13 }}>média de cada semana; linha de 70%</span>
+            <section className="analytics-painel">
+              <div className="analytics-titulo">
+                <h2 className="sub">{janela === 'hoje' ? 'Acerto hoje' : 'Acerto ao longo do tempo'}</h2>
+                <span className="muted">linha de referência em 70%</span>
               </div>
               {comQuestoes.length === 0 ? (
                 <div className="vazio">Sem questões registradas neste período.</div>
               ) : (
                 <>
-                  <div style={{ position: 'relative', height: 220, borderBottom: '1px solid var(--ink)', color: 'var(--ink)' }}>
-                    <svg viewBox="0 0 600 220" preserveAspectRatio="none" role="img" aria-label="Acerto semanal" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible' }}>
+                  <div className="analytics-acerto">
+                    <svg viewBox="0 0 600 220" preserveAspectRatio="none" role="img" aria-label={agruparPorSemana ? 'Acerto por semana' : 'Acerto por dia'}>
                       <line x1="0" x2="600" y1={y(70)} y2={y(70)} stroke="currentColor" strokeWidth="1" strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />
                       {comQuestoes.length > 1 && (
-                        <polyline
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2"
-                          vectorEffect="non-scaling-stroke"
-                          strokeLinejoin="round"
-                          points={comQuestoes.map((x) => `${(porSemana.indexOf(x) / Math.max(porSemana.length - 1, 1)) * 600},${y(Math.max(30, pct(x.a, x.q)))}`).join(' ')}
-                        />
+                        <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"
+                          points={comQuestoes.map((x) => `${x.x * 600},${y(pct(x.a, x.q))}`).join(' ')} />
                       )}
                     </svg>
                     {comQuestoes.map((x) => {
                       const p = pct(x.a, x.q);
                       return (
-                        <span
-                          key={x.s}
-                          className="ponto"
-                          title={`Semana de ${dataCurta(x.s)}: ${p}% em ${x.q} questões`}
-                          style={{ left: `${(porSemana.indexOf(x) / Math.max(porSemana.length - 1, 1)) * 100}%`, top: `${(y(Math.max(30, p)) / 220) * 100}%`, background: p >= 70 ? 'var(--mark)' : 'var(--chart)' }}
-                        />
+                        <span key={x.dia} className="ponto" title={`${dataComAno(x.dia)} · ${p}% em ${x.q} questões`}
+                          style={{ left: `${x.x * 100}%`, top: `${(y(p) / 220) * 100}%`, background: p >= 70 ? 'var(--mark)' : 'var(--chart)' }} />
                       );
                     })}
                   </div>
-                  <div className="eixo" style={{ justifyContent: 'space-between' }}>{porSemana.map((x) => <span key={x.s} style={{ flex: 'none' }}>{dataCurta(x.s)}</span>)}</div>
+                  {eixo}
                 </>
               )}
             </section>
 
-            <section style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12 }}>
-                <h2 className="sub">Acerto por disciplina</h2>
-                <span className="muted" style={{ fontSize: 13 }}>do pior para o melhor</span>
-              </div>
+            <section className="analytics-painel">
+              <h2 className="sub">Acerto por disciplina</h2>
               {discs.length === 0 && <div className="vazio">Sem questões registradas neste período.</div>}
               {discs.map((x) => (
-                <div key={x.nome} className="hit" title={`${x.nome}: ${x.p}% em ${x.q} questões`} style={{ display: 'grid', gridTemplateColumns: '190px minmax(0, 1fr) 44px 60px', gap: 12, alignItems: 'center', minHeight: 26 }}>
-                  <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{x.nome}</span>
-                  <span style={{ position: 'relative', height: 12 }}>
-                    <span style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: `${x.p}%`, background: x.p >= 70 ? 'var(--mark)' : 'var(--chart)', borderRadius: '0 4px 4px 0' }} />
-                    <span style={{ position: 'absolute', left: '70%', top: -6, bottom: -6, borderLeft: '1px dashed var(--ink)' }} />
+                <div key={x.nome} className="hit analytics-disciplina" title={`${x.nome} · ${x.p}% em ${x.q} questões`}>
+                  <span>{x.nome}</span>
+                  <span className="analytics-progresso">
+                    <span style={{ width: `${x.p}%`, background: x.p >= 70 ? 'var(--mark)' : 'var(--chart)' }} />
                   </span>
-                  <span className="mono" style={{ textAlign: 'right', fontSize: 12 }}>{x.p}%</span>
-                  <span className="mono muted" style={{ textAlign: 'right', fontSize: 11 }}>{x.q} q</span>
+                  <span className="mono" style={{ color: x.p >= 70 ? 'var(--ink)' : 'var(--muted)' }}>{x.p}%</span>
+                  <span className="mono muted">{x.q} q</span>
                 </div>
               ))}
             </section>
 
-            <section style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: 12 }}>
-                <h2 className="sub">Constância</h2>
-                <span className="muted" style={{ fontSize: 13 }}>um quadrado por dia, últimas 12 semanas</span>
-              </div>
-              <div className="calor">
-                {DIAS.map((nome, r) => [
-                  <span key={nome}>{nome}</span>,
-                  ...Array.from({ length: 12 }, (_, w) => {
-                    const dia = somarDias(ini, w * 7 + r);
-                    const m = minPorDia.get(dia) ?? 0;
-                    const n = nivel(m);
-                    const futuro = dia > h;
-                    return (
-                      <span
-                        key={dia}
-                        className={futuro ? '' : 'hit'}
-                        title={futuro ? undefined : `${dataCurta(dia)} ${deIso(dia).getFullYear()}: ${m ? fmtMin(m) : 'sem estudo'}`}
-                        style={{ background: cores[n], borderColor: n || futuro ? 'transparent' : 'var(--line)' }}
-                      />
-                    );
-                  }),
-                ])}
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, color: 'var(--text2)' }}>
-                {['sem estudo', 'até 2 h', '2 a 4 h', '4 h ou mais'].map((t, i) => (
-                  <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ width: 12, height: 12, background: cores[i], border: `1px solid ${i ? 'transparent' : 'var(--line)'}` }} />
-                    {t}
-                  </span>
-                ))}
-              </div>
-            </section>
+            {janela !== 'hoje' && (
+              <section className="analytics-painel">
+                <div className="analytics-titulo">
+                  <h2 className="sub">Constância</h2>
+                  <span className="muted">{janela === 'tudo' ? 'até 12 semanas, um quadrado por dia' : 'um quadrado por dia'}</span>
+                </div>
+                <div className="calor" style={{ '--semanas': semanasCalor.length } as CSSProperties}>
+                  {Array.from({ length: 7 }, (_, r) => {
+                    const nome = diaCurto(somarDias(semanasCalor[0], r));
+                    return [
+                      <span key={nome}>{nome}</span>,
+                      ...semanasCalor.map((domingo) => {
+                        const dia = somarDias(domingo, r);
+                        const m = minPorDia.get(dia) ?? 0;
+                        const nivel = m <= 0 ? 0 : m < 120 ? 1 : m < 240 ? 2 : 3;
+                        const fora = dia < inicio || dia > ate;
+                        return (
+                          <span key={dia} className={fora ? '' : 'hit'}
+                            title={fora ? undefined : `${dataComAno(dia)} · ${m ? fmtMin(m) : 'sem estudo'}`}
+                            style={{ background: fora ? 'transparent' : cores[nivel], borderColor: nivel || fora ? 'transparent' : 'var(--line)' }} />
+                        );
+                      }),
+                    ];
+                  })}
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12, color: 'var(--text2)' }}>
+                  {['sem estudo', 'menos de 2 h', '2 a 4 h', '4 h ou mais'].map((t, i) => (
+                    <span key={t} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span style={{ width: 12, height: 12, background: cores[i], border: `1px solid ${i ? 'transparent' : 'var(--line)'}` }} />
+                      {t}
+                    </span>
+                  ))}
+                </div>
+              </section>
+            )}
           </div>
         )}
       </div>
