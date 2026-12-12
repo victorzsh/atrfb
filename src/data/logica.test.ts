@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { medirAnalytics } from './analytics';
+import { medirAnalytics, sessoesNoDia } from './analytics';
 import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, gruposDeTrilha, guardarSessao, hoje, horarios, juntar, minutosPorDia, nomeTipo, ordenadas, pendentes, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa, trilhasNovas, ultimoDiaDe } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
@@ -47,6 +47,19 @@ describe('filtros do Analytics', () => {
     expect(medirAnalytics(d, 'mes', h)).toMatchObject({ inicio: '2026-01-01', fim: '2026-01-31', minTotal: 90, qTotal: 25 });
     expect(medirAnalytics(d, 'mes', h, -1)).toMatchObject({ inicio: '2025-12-01', fim: '2025-12-31', minTotal: 60, qTotal: 10 });
     expect(medirAnalytics(dados([]), 'mes', '2024-03-31', -1)).toMatchObject({ inicio: '2024-02-01', fim: '2024-02-29', minTotal: 0, qTotal: 0 });
+  });
+
+  it('lista cada trecho no dia estudado, com horários em ordem e registros antigos sem hora', () => {
+    const comSessoes = dados([
+      ...d.tarefas,
+      tarefa(6, { estudos: [{ dia: h, hora: '15:00', min: 55 }, { dia: h, hora: '08:00', min: 35 }] }),
+      tarefa(7, { plano: h }),
+    ]);
+    const registros = (dia: string) => sessoesNoDia(comSessoes, dia)
+      .map(({ tarefa, estudo }) => [tarefa.num, estudo.hora, estudo.min]);
+    expect(registros(h)).toEqual([[3, '00:00', 20], [6, '08:00', 35], [6, '15:00', 55], [4, null, 10]]);
+    expect(registros('2026-01-03')).toEqual([[3, '23:30', 30], [2, null, 30]]);
+    expect(registros('2026-01-02')).toEqual([]);
   });
 });
 

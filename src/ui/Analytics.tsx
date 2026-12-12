@@ -1,13 +1,16 @@
 import { useState, type CSSProperties } from 'react';
-import { medirAnalytics, type JanelaAnalytics } from '../data/analytics';
+import { medirAnalytics, sessoesNoDia, type JanelaAnalytics } from '../data/analytics';
 import { useDados } from '../data/store';
-import { contagemMapa, dataCurta, deIso, diaCurto, domingoDaSemana, fmtMin, hoje, nomeDisciplina, pct, somarDias } from '../data/logica';
+import { contagemMapa, dataCurta, deIso, diaCurto, domingoDaSemana, fmtMin, hhmm, hoje, minDe, nomeDisciplina, nomeTipo, pct, somarDias } from '../data/logica';
+import type { Dados } from '../data/model';
 import { Shell } from './Shell';
+import { link } from './rota';
 
 const JANELAS: [JanelaAnalytics, string][] = [
   ['hoje', 'Hoje'], ['semana', 'Semana'], ['mes', 'Mês'], [4, '4 sem'], [8, '8 sem'], ['tudo', 'Tudo'],
 ];
 const MES_ANO = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric' });
+const DATA_DIA = new Intl.DateTimeFormat('pt-BR', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
 function dataComAno(dia: string) {
   return `${dataCurta(dia)} ${deIso(dia).getFullYear()}`;
@@ -18,6 +21,54 @@ function rotuloPeriodo(inicio: string, fim: string, janela: JanelaAnalytics) {
   if (inicio === fim) return dataComAno(inicio);
   const primeiro = deIso(inicio).getFullYear() === deIso(fim).getFullYear() ? dataCurta(inicio) : dataComAno(inicio);
   return `${primeiro} a ${dataComAno(fim)}`;
+}
+
+function HistoricoDiario({ dados, inicio, ate, minPorDia }: {
+  dados: Dados; inicio: string; ate: string; minPorDia: Map<string, number>;
+}) {
+  const dias: string[] = [];
+  for (let dia = ate; dia >= inicio; dia = somarDias(dia, -1)) dias.push(dia);
+  const [dia, setDia] = useState(() => dias.find((data) => minPorDia.has(data)) ?? ate);
+  const sessoes = sessoesNoDia(dados, dia);
+
+  return (
+    <section className="analytics-diario" aria-labelledby="analytics-diario">
+      <header>
+        <h2 id="analytics-diario" className="sub">Histórico diário</h2>
+        <label className="analytics-dia">
+          Dia
+          <select className="campo" value={dia} onChange={(e) => setDia(e.target.value)}>
+            {dias.map((data) => (
+              <option key={data} value={data}>{DATA_DIA.format(deIso(data))} · {fmtMin(minPorDia.get(data) ?? 0)}</option>
+            ))}
+          </select>
+        </label>
+      </header>
+      <p className="analytics-dia-total" aria-live="polite">
+        <strong className="mono">{fmtMin(minPorDia.get(dia) ?? 0)}</strong> de estudo
+        <span className="muted"> · {sessoes.length} {sessoes.length === 1 ? 'sessão' : 'sessões'}</span>
+      </p>
+      {sessoes.length ? (
+        <ol className="analytics-sessoes">
+          {sessoes.map(({ tarefa, estudo, indice }) => (
+            <li key={`${tarefa.key}:${indice}`}>
+              <span className="mono muted analytics-sessao-hora">
+                {estudo.hora ? `${estudo.hora}–${hhmm(minDe(estudo.hora) + estudo.min)}` : 'Sem horário'}
+              </span>
+              <div className="analytics-sessao-assunto">
+                <a href={link(`ciclo/${tarefa.key}`)}>{nomeDisciplina(dados, tarefa)}</a>
+                {tarefa.mentoria && <span className="muted"> · {nomeTipo(tarefa)}</span>}
+                {tarefa.descricao && <p>{tarefa.descricao}</p>}
+              </div>
+              <span className="mono analytics-sessao-duracao">{estudo.min > 0 ? fmtMin(estudo.min) : 'Tempo não informado'}</span>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="muted">Nenhuma sessão registrada neste dia.</p>
+      )}
+    </section>
+  );
 }
 
 export function Analytics() {
@@ -94,6 +145,8 @@ export function Analytics() {
           <div><strong>{aulasFeitas}<small>/{aulasTotal}</small></strong><span>aulas com teoria + revisão no Mapa (total)</span></div>
           <div><strong>{seq}<small> {seq === 1 ? 'dia' : 'dias'}</small></strong><span>{seq === 1 ? 'seguido' : 'seguidos'} estudando (sequência atual)</span></div>
         </section>
+
+        <HistoricoDiario key={`${janela}:${inicio}:${ate}`} dados={d} inicio={inicio} ate={ate} minPorDia={minPorDia} />
 
         {minTotal === 0 && qTotal === 0 ? (
           <div className="vazio">Nenhum tempo de estudo ou questão registrada neste período.</div>

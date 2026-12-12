@@ -1,7 +1,13 @@
-import { deIso, domingoDaSemana, isoLocal, minutosPorDia, somarDias } from './logica';
+import { deIso, domingoDaSemana, estudosDe, isoLocal, minutosPorDia, somarDias } from './logica';
 import type { Dados } from './model';
 
 export type JanelaAnalytics = 'hoje' | 'semana' | 'mes' | 4 | 8 | 'tudo';
+
+export function sessoesNoDia(dados: Dados, dia: string) {
+  return dados.tarefas.flatMap((tarefa) =>
+    estudosDe(tarefa).flatMap((estudo, indice) => estudo.dia === dia ? [{ tarefa, estudo, indice }] : []),
+  ).sort((a, b) => (a.estudo.hora ?? '24:00').localeCompare(b.estudo.hora ?? '24:00'));
+}
 
 export function medirAnalytics(dados: Dados, janela: JanelaAnalytics, hoje: string, deslocamento = 0) {
   const minPorDia = minutosPorDia(dados);
