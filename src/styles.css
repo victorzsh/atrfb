@@ -327,6 +327,7 @@ h2.sub { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .semana-dia-tarefa p { margin: 0; line-height: 1.45; }
 .semana-dia-estado { display: flex; align-items: center; gap: 7px; font-size: 11px; }
 .semana-dia-estado .q { width: 10px; height: 10px; flex: 0 0 10px; }
+.semana-dia-desempenho { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 11px; }
 @media (max-width: 720px) {
   .semana-resumo .numerao { font-size: clamp(36px, 12vw, 72px); }
   .semana-vistas { flex-wrap: wrap; max-width: 100%; }

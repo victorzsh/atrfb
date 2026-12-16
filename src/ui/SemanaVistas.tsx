@@ -3,7 +3,7 @@ import type { Dados, Tarefa } from '../data/model';
 import { useLoja } from '../data/store';
 import {
   aPlanejar, atrasada, chaveBloco, chaveTrilha, colocar, dataCurta, deIso, diaCurto, ehFolga, encaixar, fmtMin, hhmm, horarios, intervalosDoDia, minDe,
-  minutosDisponiveis, nomeDisciplina, nomeTipo, pedacosNoDia, pendente, plano, type Posicao, restaurar, rotulo, rotuloTrilha, simularFolgas, somarDias, type TarefaNoDia, temAgenda, ultimoDiaDe,
+  minutosDisponiveis, nomeDisciplina, nomeTipo, pct, pedacosNoDia, pendente, plano, type Posicao, restaurar, rotulo, rotuloTrilha, simularFolgas, somarDias, type TarefaNoDia, temAgenda, ultimoDiaDe,
 } from '../data/logica';
 import { link } from './rota';
 
@@ -96,6 +96,11 @@ export function VistaDia({ c, dias, indice, escolher }: {
             const nome = nomeDisciplina(d, t);
             const tipo = nomeTipo(t);
             const item = nomeBloco(t);
+            // O resultado pertence à tarefa inteira e aparece no último trecho registrado.
+            const mostrarResultado = t.feita && (!t.trecho || (!t.trecho.parcial && t.trecho.i === t.trecho.n - 1));
+            const questoes = t.questoes ?? 0;
+            const acertos = t.acertos ?? null;
+            const erros = questoes - (acertos ?? 0);
             return (
               <li key={chaveBloco(t)} className={`lista-linha semana-dia-item${!t.feita && c.sel === t.key ? ' sel' : ''}`}>
                 <div className="semana-dia-tempo mono">
@@ -112,6 +117,18 @@ export function VistaDia({ c, dias, indice, escolher }: {
                     <i className={`q${t.feita ? ' feito' : andamento ? ' agora' : ''}${t.trecho?.parcial ? ' parcial' : ''}`} aria-hidden="true" />
                     <span>{estado}{t.trecho || t.parte ? ` · ${item}` : ''}</span>
                   </div>
+                  {mostrarResultado && questoes > 0 && (
+                    <div className="semana-dia-desempenho mono" role="group" aria-label="Desempenho nas questões">
+                      <span>{questoes} {questoes === 1 ? 'questão' : 'questões'}</span>
+                      {acertos !== null ? (
+                        <>
+                          <span>{acertos} {acertos === 1 ? 'acerto' : 'acertos'}</span>
+                          <span>{erros} {erros === 1 ? 'erro' : 'erros'}</span>
+                          <strong>{pct(acertos, questoes)}% de acerto</strong>
+                        </>
+                      ) : <span className="muted">Acertos não informados</span>}
+                    </div>
+                  )}
                 </div>
                 {!t.feita && (
                   <button type="button" className="btn btn-linha btn-peq semana-dia-mover" {...c.arrastavel(t, dia)}
