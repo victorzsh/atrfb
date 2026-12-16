@@ -2,14 +2,14 @@ import { useState } from 'react';
 import type { Dados, Tarefa } from '../data/model';
 import { useLoja } from '../data/store';
 import {
-  aPlanejar, atrasada, chaveBloco, chaveTrilha, colocar, dataCurta, diaCurto, ehFolga, encaixar, fmtMin, hhmm, horarios, intervalosDoDia, minDe,
+  aPlanejar, atrasada, chaveBloco, chaveTrilha, colocar, dataCurta, deIso, diaCurto, ehFolga, encaixar, fmtMin, hhmm, horarios, intervalosDoDia, minDe,
   minutosDisponiveis, nomeDisciplina, nomeTipo, pedacosNoDia, pendente, plano, type Posicao, restaurar, rotulo, rotuloTrilha, simularFolgas, somarDias, type TarefaNoDia, temAgenda, ultimoDiaDe,
 } from '../data/logica';
 import { link } from './rota';
 
-export type Vista = 'horario' | 'fila' | 'quatro';
+export type Vista = 'horario' | 'fila' | 'dia' | 'quatro';
 
-// O que as três vistas recebem da página: seleção, arrastar e mover são os mesmos em todas.
+// As vistas usam a mesma seleção, movimentação e áreas de destino da Semana.
 export interface Ctx {
   d: Dados;
   h: string;
@@ -48,6 +48,82 @@ function dicaBloco(t: TarefaNoDia) {
 
 function classeBloco(c: Ctx, t: TarefaNoDia, atual?: string) {
   return `bloco${t.feita ? ' feito' : ' movel'}${t.trecho?.parcial ? ' parcial' : ''}${t.key === atual ? ' agora' : ''}${c.sel === t.key ? ' sel' : ''}${c.arrastandoKey === t.key ? ' fantasma' : ''}`;
+}
+
+const DATA_DIA = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+export function VistaDia({ c, dias, indice, escolher }: {
+  c: Ctx; dias: Map<string, TarefaNoDia[]>; indice: number; escolher: (i: number) => void;
+}) {
+  const { d, h } = c;
+  const dia = somarDias(c.inicio, indice);
+  const tarefas = dias.get(dia) ?? [];
+  const atual = d.sessao?.tarefaKey;
+  const estudado = tarefas.reduce((soma, t) => soma + (t.feita ? t.chEfetivaMin ?? 0 : 0), 0);
+  const pendenteMin = tarefas.reduce((soma, t) => soma + (t.feita ? 0 : t.chMin), 0);
+
+  return (
+    <section className="semana-dia" aria-label="Lista do dia">
+      <div className="grupo-seg mono semana-dias" role="group" aria-label="Dia da semana">
+        {[...dias.keys()].map((data, i) => (
+          <button key={data} type="button" className={`${data === dia ? 'on' : ''}${c.alvo === data ? ' alvo' : ''}`}
+            aria-label={DATA_DIA.format(deIso(data))} aria-current={data === h ? 'date' : undefined} aria-pressed={dia === data}
+            onClick={() => escolher(i)}
+            {...c.zona(data, data >= h, (e) => {
+              c.soltar(e, data);
+              if (data >= h) escolher(i);
+            })}>
+            <span>{diaCurto(data)}</span><strong>{diaNum(data)}</strong>
+          </button>
+        ))}
+      </div>
+
+      <header className="semana-dia-cab" aria-live="polite">
+        <h2 className="sub">{DATA_DIA.format(deIso(dia))}</h2>
+        {tarefas.length > 0 && (
+          <span className="mono muted">{fmtMin(estudado)} estudadas · {fmtMin(pendenteMin)} a fazer</span>
+        )}
+      </header>
+
+      {tarefas.length === 0 && <p className="vazio">{ehFolga(d, dia) ? 'Dia marcado como imprevisto.' : 'Nenhuma tarefa ou estudo registrado neste dia.'}</p>}
+      {tarefas.length > 0 && (
+        <ul className="semana-dia-tarefas">
+          {tarefas.map((t) => {
+            const minutos = t.feita ? t.chEfetivaMin : t.chMin;
+            const andamento = !t.feita && t.key === atual;
+            const estado = t.feita ? t.trecho?.parcial ? 'Trecho estudado' : 'Estudada'
+              : andamento ? 'Em sessão' : atrasada(d, t, h) ? 'Atrasada' : 'Planejada';
+            const nome = nomeDisciplina(d, t);
+            const tipo = nomeTipo(t);
+            const item = nomeBloco(t);
+            return (
+              <li key={chaveBloco(t)} className={`lista-linha semana-dia-item${!t.feita && c.sel === t.key ? ' sel' : ''}`}>
+                <div className="semana-dia-tempo mono">
+                  <strong>{minutos === null ? '—' : fmtMin(minutos)}</strong>
+                  <span className="muted">{t.hora && minutos !== null ? `${t.hora}–${hhmm(minDe(t.hora) + minutos)}` : t.hora ?? 'Sem horário'}</span>
+                </div>
+                <div className="semana-dia-tarefa">
+                  <div className="semana-dia-titulo">
+                    <a href={link('ciclo/' + t.key)} title={item}>{nome}</a>
+                    <span className={`chip-tipo${tipo === 'revisão' ? ' rev' : ''}`}>{tipo}</span>
+                  </div>
+                  {t.descricao && <p>{t.descricao}</p>}
+                  <div className="semana-dia-estado mono muted">
+                    <i className={`q${t.feita ? ' feito' : andamento ? ' agora' : ''}${t.trecho?.parcial ? ' parcial' : ''}`} aria-hidden="true" />
+                    <span>{estado}{t.trecho || t.parte ? ` · ${item}` : ''}</span>
+                  </div>
+                </div>
+                {!t.feita && (
+                  <button type="button" className="btn btn-linha btn-peq semana-dia-mover" {...c.arrastavel(t, dia)}
+                    aria-label={`Mover ${item}, ${nome}`} aria-pressed={c.sel === t.key}>Mover</button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 // ---------- A · Horário ----------

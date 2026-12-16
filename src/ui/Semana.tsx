@@ -1,19 +1,19 @@
 import { useRef, useState } from 'react';
 import { useDados, useLoja } from '../data/store';
 import type { Tarefa } from '../data/model';
-import { aPlanejar, atrasada, colocar, dataCurta, diaCurto, domingoDaSemana, fmtMin, gruposDeTrilha, hhmm, hoje, minDe, nomeDisciplina, nomeTipo, pendente, plano, restanteMin, rotulo, rotuloTrilha, somarDias, tarefa } from '../data/logica';
+import { aPlanejar, atrasada, colocar, dataCurta, deIso, diaCurto, domingoDaSemana, fmtMin, gruposDeTrilha, hhmm, hoje, minDe, nomeDisciplina, nomeTipo, pendente, plano, restanteMin, rotulo, rotuloTrilha, somarDias, tarefa } from '../data/logica';
 import { EditorAgenda, PainelEncaixe, PainelReplanejar } from './Agenda';
 import { Shell } from './Shell';
-import { type Ctx, type Vista, VistaFila, VistaHorario, VistaQuatro } from './SemanaVistas';
+import { type Ctx, type Vista, VistaDia, VistaFila, VistaHorario, VistaQuatro } from './SemanaVistas';
 import { link } from './rota';
 
 const FORA = 'a-planejar';
-const VISTAS: [Vista, string][] = [['horario', 'HORÁRIO'], ['fila', 'FILA'], ['quatro', '4 SEMANAS']];
+const VISTAS: [Vista, string][] = [['horario', 'HORÁRIO'], ['fila', 'FILA'], ['dia', 'DIA'], ['quatro', '4 SEMANAS']];
 
 function vistaSalva(): Vista {
   try {
     const v = localStorage.getItem('semana.vista');
-    if (v === 'horario' || v === 'fila' || v === 'quatro') return v;
+    if (v === 'horario' || v === 'fila' || v === 'dia' || v === 'quatro') return v;
   } catch { /* sem armazenamento: usa o padrão */ }
   return 'horario';
 }
@@ -26,6 +26,7 @@ export function Semana() {
   const [arrastando, setArrastando] = useState<{ key: string; dia: string | null } | null>(null);
   const [alvo, setAlvo] = useState<string | null>(null);
   const [vista, setVistaEstado] = useState<Vista>(vistaSalva);
+  const [diaEscolhido, setDiaEscolhido] = useState<number | null>(null);
   const pegada = useRef(0);
   const [painel, setPainel] = useState<'agenda' | 'encaixe' | 'replanejar' | 'replanejar-aviso' | null>(null);
 
@@ -148,7 +149,7 @@ export function Semana() {
   return (
     <Shell secao="semana">
       <div className="miolo" style={{ paddingBottom: selecionada ? 160 : undefined }}>
-        <section className="cabeca">
+        <section className="cabeca semana-resumo">
           <span className="numerao">{fmtMin(feitoMin)}<small>/{fmtMin(planejadoMin)}</small></span>
           <p>
             de {dataCurta(inicio)} a {dataCurta(fim)}: {planejadas} {planejadas === 1 ? 'tarefa planejada' : 'tarefas planejadas'}
@@ -156,14 +157,14 @@ export function Semana() {
           </p>
           <div className="fim" style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 12 }}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-end' }}>
-            <div className="grupo-seg mono" role="group" aria-label="Modo de ver">
+            <div className="grupo-seg mono semana-vistas" role="group" aria-label="Modo de ver">
               {VISTAS.map(([v, nome]) => (
                 <button key={v} type="button" className={vista === v ? 'on' : ''} onClick={() => setVista(v)} aria-pressed={vista === v}>{nome}</button>
               ))}
             </div>
             <div className="grupo-seg mono" role="group" aria-label="Semana">
               <button type="button" className={alvo === 'antes' ? 'on' : ''} onClick={() => setDesloc(desloc - 1)} aria-label="Semana anterior" {...zona('antes', true, soltarSemana(-1))}>←</button>
-              <button type="button" className={desloc === 0 ? 'on' : ''} onClick={() => setDesloc(0)}>ESTA SEMANA</button>
+              <button type="button" className={desloc === 0 ? 'on' : ''} onClick={() => { setDesloc(0); setDiaEscolhido(null); }}>ESTA SEMANA</button>
               <button type="button" className={alvo === 'depois' ? 'on' : ''} onClick={() => setDesloc(desloc + 1)} aria-label="Próxima semana" {...zona('depois', true, soltarSemana(1))}>→</button>
             </div>
             </div>
@@ -182,13 +183,18 @@ export function Semana() {
 
         {vista === 'horario' && <VistaHorario c={ctx} />}
         {vista === 'fila' && <VistaFila c={ctx} />}
+        {vista === 'dia' && <VistaDia c={ctx} dias={dias} indice={diaEscolhido ?? deIso(h).getDay()} escolher={setDiaEscolhido} />}
         {vista === 'quatro' && <VistaQuatro c={ctx} irPara={(n) => setDesloc(desloc + n)} />}
 
         <section aria-label="A planejar" className={`a-planejar${alvo === FORA ? ' alvo' : ''}`} {...zona(FORA, true, soltarEm(null))}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '8px 20px', borderBottom: '2px solid var(--ink)', paddingBottom: 12 }}>
             <h2 className="sub" style={{ fontSize: 24 }}>A planejar</h2>
             <span className="muted" style={{ fontSize: 14 }}>
-              {soltas.length ? 'Arraste para um dia acima (no celular: toque na tarefa e depois no dia). Solte aqui para tirar uma tarefa do dia.' : 'Todas as tarefas pendentes já têm dia.'}
+              {soltas.length ? (
+                vista === 'dia'
+                  ? 'Arraste para um dia acima ou escolha o destino na barra “Mover tarefa”. Solte aqui para tirar uma tarefa do dia.'
+                  : 'Arraste para um dia acima (no celular: toque na tarefa e depois no dia). Solte aqui para tirar uma tarefa do dia.'
+              ) : 'Todas as tarefas pendentes já têm dia.'}
             </span>
             {selecionada?.plano && (
               <button type="button" className="btn btn-linha btn-peq" style={{ marginLeft: 'auto' }} onClick={() => mover(selecionada, null)}>

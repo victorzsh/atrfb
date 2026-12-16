@@ -305,6 +305,36 @@ h2.sub { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 @media (max-width: 720px) { h1.titulo { font-size: 44px; } }
 
 /* Semana · vistas */
+.semana-dia { display: flex; flex-direction: column; gap: 18px; }
+.semana-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.semana-dias.mono button { display: grid; place-content: center; gap: 3px; height: 52px; min-width: 0; padding: 0; }
+.semana-dias button + button { border-left: 1px solid var(--line); }
+.semana-dias button[aria-current="date"]:not(.on) { box-shadow: inset 0 -3px var(--mark); }
+.semana-dias button.alvo { outline: 2px dashed var(--ink); outline-offset: 2px; }
+.semana-dias button strong { font-size: 13px; }
+.semana-dia-cab { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 20px; }
+.semana-dia-cab h2::first-letter { text-transform: uppercase; }
+.semana-dia-cab .mono { font-size: 12px; }
+.semana-dia .vazio { margin: 0; }
+.semana-dia-tarefas { list-style: none; padding: 0; margin: 0; border-top: 2px solid var(--ink); }
+.semana-dia-item { grid-template-columns: minmax(110px, 130px) minmax(0, 1fr) auto; align-items: start; padding: 14px 0; }
+.semana-dia-item.sel { background: var(--track); }
+.semana-dia-tempo { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
+.semana-dia-tempo strong { font-size: 16px; }
+.semana-dia-tarefa { display: grid; gap: 6px; overflow-wrap: anywhere; }
+.semana-dia-titulo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.semana-dia-titulo a { font-size: 16px; font-weight: 600; text-underline-offset: 3px; }
+.semana-dia-tarefa p { margin: 0; line-height: 1.45; }
+.semana-dia-estado { display: flex; align-items: center; gap: 7px; font-size: 11px; }
+.semana-dia-estado .q { width: 10px; height: 10px; flex: 0 0 10px; }
+@media (max-width: 720px) {
+  .semana-resumo .numerao { font-size: clamp(36px, 12vw, 72px); }
+  .semana-vistas { flex-wrap: wrap; max-width: 100%; }
+  .semana-vistas button { padding-inline: 8px; }
+  .semana-dia-item { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+  .semana-dia-tarefa { grid-row: 2; grid-column: 1 / -1; }
+}
+
 .legenda-semana { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding-top: 14px; font-size: 12.5px; }
 .legenda-semana span { display: flex; align-items: center; gap: 7px; }
 .legenda-semana .q { width: 12px; height: 12px; display: block; }
