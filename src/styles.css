@@ -279,6 +279,15 @@ button.bloco { font: inherit; color: inherit; background: transparent; text-alig
 .analytics-progresso { position: relative; height: 12px; background: var(--track); }
 .analytics-progresso > span { position: absolute; inset: 0 auto 0 0; }
 .analytics-progresso::after { content: ''; position: absolute; inset: -3px auto -3px 70%; border-left: 1px dashed var(--ink); }
+.analytics-assuntos-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+.analytics-assuntos-filtros { display: flex; flex-wrap: wrap; gap: 8px 16px; max-width: 100%; }
+.analytics-assuntos-filtro { flex-wrap: wrap; }
+.analytics-assuntos-filtro .campo { width: min(240px, 100%); }
+.analytics-assuntos-lista { list-style: none; padding: 0; margin: 0; border-bottom: 1px solid var(--line); }
+.analytics-assunto { display: grid; grid-template-columns: minmax(0, 1fr) minmax(90px, 1fr) minmax(0, 280px); align-items: center; gap: 6px 18px; padding: 12px 0; border-top: 1px solid var(--line); }
+.analytics-assunto-nome { display: grid; gap: 3px; font-size: 14px; overflow-wrap: anywhere; }
+.analytics-assunto-nome strong::first-letter { text-transform: uppercase; }
+.analytics-assunto-resultado { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; font-size: 12px; }
 .calor { display: grid; grid-template-columns: 36px repeat(var(--semanas), minmax(0, 32px)); gap: 4px; max-width: 560px; }
 .calor span { aspect-ratio: 1; border: 1px solid transparent; font-family: var(--mono); font-size: 10px; color: var(--muted); display: flex; align-items: center; }
 .resumo { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); border-top: 2px solid var(--ink); border-bottom: 2px solid var(--ink); }
@@ -290,6 +299,8 @@ button.bloco { font: inherit; color: inherit; background: transparent; text-alig
   .analytics-filtros button { padding-inline: 9px; }
   .analytics-sessoes li { grid-template-columns: minmax(0, 1fr) auto; }
   .analytics-sessao-assunto { grid-row: 2; grid-column: 1 / -1; }
+  .analytics-assunto { grid-template-columns: minmax(0, 1fr); }
+  .analytics-assunto-resultado { justify-content: flex-start; }
 }
 @media (max-width: 380px) {
   .analytics-filtros { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }

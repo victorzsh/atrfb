@@ -1,5 +1,5 @@
-import { deIso, domingoDaSemana, estudosDe, isoLocal, minutosPorDia, somarDias } from './logica';
-import type { Dados } from './model';
+import { deIso, domingoDaSemana, estudosDe, isoLocal, minutosPorDia, nomeDisciplina, somarDias } from './logica';
+import { normalizar, type Dados, type Tarefa } from './model';
 
 export type JanelaAnalytics = 'hoje' | 'semana' | 'mes' | 4 | 8 | 'tudo';
 
@@ -7,6 +7,76 @@ export function sessoesNoDia(dados: Dados, dia: string) {
   return dados.tarefas.flatMap((tarefa) =>
     estudosDe(tarefa).flatMap((estudo, indice) => estudo.dia === dia ? [{ tarefa, estudo, indice }] : []),
   ).sort((a, b) => (a.estudo.hora ?? '24:00').localeCompare(b.estudo.hora ?? '24:00'));
+}
+
+function limparTitulo(titulo: string) {
+  return titulo.trim().replace(/\.+$/, '').replace(/\s*(?:[–—-]\s*parte\s+\d+|\(parte\s+\d+\))$/iu, '').trim();
+}
+
+function assuntoDaTarefa(tarefa: Tarefa): { nome: string; referencia?: string } {
+  const descricao = tarefa.descricao.trim().replace(/\s+/g, ' ');
+  if (tarefa.mentoria) return { nome: limparTitulo(descricao) };
+  if (tarefa.num === null) return { nome: '' };
+
+  const capitulo = /^(?:estudo|revis[aã]o)\b.*?\b(aula|cap[ií]tulo)\s+(.+)/iu.exec(descricao);
+  if (!capitulo) return { nome: '' };
+  const [, tipo, detalhe] = capitulo;
+  const numerado = /^(\d+)\b(?:\s*\(([^)]+)\))?/u.exec(detalhe);
+  if (numerado) {
+    const referencia = `${normalizar(tipo) === 'AULA' ? 'Aula' : 'Capítulo'} ${Number(numerado[1])}`;
+    return { nome: limparTitulo(numerado[2] ?? ''), referencia };
+  }
+
+  // Na planilha, o capítulo pode vir antes de um item entre aspas ou estar entre as próprias aspas.
+  const citado = /^[“"]([^”"]+)[”"]/u.exec(detalhe);
+  if (citado) return { nome: limparTitulo(citado[1]) };
+  const titulo = detalhe.replace(/^[“"]/u, '').split(/[“"]/u, 1)[0];
+  const [semInstrucao] = titulo.split(/,?\s+(?:[-–—]\s+)?(?:toda a teoria|e resolu[cç][aã]o)(?=[\s.,]|$)/iu, 1);
+  return { nome: limparTitulo(semInstrucao) };
+}
+
+interface DesempenhoAssunto {
+  chave: string;
+  nome: string;
+  disciplina: string;
+  questoes: number;
+  questoesComResultado: number;
+  acertos: number;
+}
+
+export function desempenhoPorAssunto(dados: Dados, tarefasDoPeriodo: Tarefa[]): DesempenhoAssunto[] {
+  const titulos = new Map<string, string | null>();
+  for (const tarefa of dados.tarefas) {
+    const { referencia, nome } = assuntoDaTarefa(tarefa);
+    if (!referencia || !nome) continue;
+    const chave = `${normalizar(nomeDisciplina(dados, tarefa))}:${referencia}`;
+    const anterior = titulos.get(chave);
+    // Um número de aula só identifica o assunto quando há um único título associado a ele.
+    if (anterior === undefined) titulos.set(chave, nome);
+    else if (anterior !== null && normalizar(anterior) !== normalizar(nome)) titulos.set(chave, null);
+  }
+
+  const porAssunto = new Map<string, DesempenhoAssunto>();
+  for (const tarefa of tarefasDoPeriodo) {
+    const questoes = tarefa.questoes ?? 0;
+    if (questoes <= 0) continue;
+    const disciplina = nomeDisciplina(dados, tarefa);
+    const disc = normalizar(disciplina);
+    const { referencia, nome } = assuntoDaTarefa(tarefa);
+    const assunto = nome || (referencia ? titulos.get(`${disc}:${referencia}`) ?? referencia : '');
+    const chave = `${disc}:${normalizar(assunto)}`;
+    const total = porAssunto.get(chave) ?? {
+      chave, nome: assunto || 'Sem assunto identificado', disciplina, questoes: 0, questoesComResultado: 0, acertos: 0,
+    };
+    total.questoes += questoes;
+    if (tarefa.acertos != null && tarefa.acertos >= 0 && tarefa.acertos <= questoes) {
+      total.questoesComResultado += questoes;
+      total.acertos += tarefa.acertos;
+    }
+    porAssunto.set(chave, total);
+  }
+
+  return [...porAssunto.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.disciplina.localeCompare(b.disciplina, 'pt-BR'));
 }
 
 export function medirAnalytics(dados: Dados, janela: JanelaAnalytics, hoje: string, deslocamento = 0) {

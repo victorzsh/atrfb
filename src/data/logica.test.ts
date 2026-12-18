@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { medirAnalytics, sessoesNoDia } from './analytics';
+import { desempenhoPorAssunto, medirAnalytics, sessoesNoDia } from './analytics';
 import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, gruposDeTrilha, guardarSessao, hoje, horarios, juntar, minutosPorDia, nomeTipo, ordenadas, pendentes, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa, trilhasNovas, ultimoDiaDe } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
@@ -60,6 +60,52 @@ describe('filtros do Analytics', () => {
     expect(registros(h)).toEqual([[3, '00:00', 20], [6, '08:00', 35], [6, '15:00', 55], [4, null, 10]]);
     expect(registros('2026-01-03')).toEqual([[3, '23:30', 30], [2, null, 30]]);
     expect(registros('2026-01-02')).toEqual([]);
+  });
+});
+
+describe('acertos por assunto', () => {
+  const h = '2026-01-04';
+  const concluida = (n: number, descricao: string, questoes: number, acertos: number | null, extra: Partial<Tarefa> = {}) =>
+    tarefa(n, { feita: true, data: h, descricao, questoes, acertos, ...extra });
+
+  it('soma resultados por título e disciplina dentro do período, incluindo a mentoria', () => {
+    const d = dados([
+      concluida(1, 'Estudo da Teoria do Capítulo “Ortografia e Acentuação”, até o item “Hiato”.', 5, 4),
+      concluida(2, 'Revisão do Capítulo "ORTOGRAFIA E ACENTUACAO" e resolução de questões.', 15, 11),
+      concluida(3, 'Ortografia e Acentuação', 10, 7, { mentoria: { semana: h, tipo: 'exercicio' } }),
+      concluida(4, 'Revisão do Capítulo “Ortografia e Acentuação”.', 7, 1, { disciplina: 'Outra disciplina' }),
+      concluida(5, 'Revisão do Capítulo “Ortografia e Acentuação”.', 20, 20, { data: '2026-01-03' }),
+    ]);
+    expect(desempenhoPorAssunto(d, medirAnalytics(d, 'hoje', h).tarefas)).toEqual([
+      { chave: 'OUTRA DISCIPLINA:ORTOGRAFIA E ACENTUACAO', nome: 'Ortografia e Acentuação', disciplina: 'Outra disciplina', questoes: 7, questoesComResultado: 7, acertos: 1 },
+      { chave: 'PORTUGUES:ORTOGRAFIA E ACENTUACAO', nome: 'Ortografia e Acentuação', disciplina: 'Português', questoes: 30, questoesComResultado: 30, acertos: 22 },
+    ]);
+  });
+
+  it('recupera o título da aula numerada e mantém questões sem resultado fora do percentual', () => {
+    const d = dados([
+      tarefa(1, { descricao: 'Estudo da aula 01 (Aspectos Introdutórios) toda a teoria.', data: '2026-01-03', feita: true }),
+      concluida(2, 'Revisão da aula 1 e resolução de questões.', 5, 0),
+      concluida(3, 'Revisão da aula 01 e resolução de questões.', 10, null),
+      concluida(4, 'Revisão das questões erradas da Trilha.', 3, 1, { num: null, key: '1:EXTRA' }),
+    ]);
+    expect(desempenhoPorAssunto(d, medirAnalytics(d, 'hoje', h).tarefas)).toMatchObject([
+      { nome: 'Aspectos Introdutórios', questoes: 15, questoesComResultado: 5, acertos: 0 },
+      { nome: 'Sem assunto identificado', questoes: 3, questoesComResultado: 3, acertos: 1 },
+    ]);
+  });
+
+  it('agrupa partes de um capítulo e reconhece títulos com uma aspa faltando na planilha', () => {
+    const d = dados([
+      concluida(1, 'Revisão do Capítulo “Atos administrativos (Parte 1)” e resolução de questões.', 9, 6),
+      concluida(2, 'Revisão do Capítulo “Atos administrativos (Parte 2)” e resolução de questões.', 11, 9),
+      concluida(3, 'Estudo/Revisão do Capítulo “conceito de tributos - toda a teoria.', 3, 2),
+      concluida(4, 'Revisão do Capítulo “Conceito de tributos” e resolução de questões.', 7, 6),
+    ]);
+    expect(desempenhoPorAssunto(d, d.tarefas)).toMatchObject([
+      { nome: 'Atos administrativos', questoes: 20, acertos: 15 },
+      { nome: 'conceito de tributos', questoes: 10, acertos: 8 },
+    ]);
   });
 });
 

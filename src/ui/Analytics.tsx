@@ -1,8 +1,8 @@
-import { useState, type CSSProperties } from 'react';
-import { medirAnalytics, sessoesNoDia, type JanelaAnalytics } from '../data/analytics';
+import { useMemo, useState, type CSSProperties } from 'react';
+import { desempenhoPorAssunto, medirAnalytics, sessoesNoDia, type JanelaAnalytics } from '../data/analytics';
 import { useDados } from '../data/store';
 import { contagemMapa, dataCurta, deIso, diaCurto, domingoDaSemana, fmtMin, hhmm, hoje, minDe, nomeDisciplina, nomeTipo, pct, somarDias } from '../data/logica';
-import type { Dados } from '../data/model';
+import { normalizar, type Dados, type Tarefa } from '../data/model';
 import { Shell } from './Shell';
 import { link } from './rota';
 
@@ -66,6 +66,75 @@ function HistoricoDiario({ dados, inicio, ate, minPorDia }: {
         </ol>
       ) : (
         <p className="muted">Nenhuma sessão registrada neste dia.</p>
+      )}
+    </section>
+  );
+}
+
+function AcertoPorAssunto({ dados, tarefas }: { dados: Dados; tarefas: Tarefa[] }) {
+  const [busca, setBusca] = useState('');
+  const [disciplina, setDisciplina] = useState('');
+  const assuntos = useMemo(() => desempenhoPorAssunto(dados, tarefas), [dados, tarefas]);
+  const disciplinas = useMemo(() => {
+    const nomes = new Map<string, string>();
+    for (const tarefa of dados.tarefas) {
+      if (!tarefa.feita || (tarefa.questoes ?? 0) <= 0) continue;
+      const nome = nomeDisciplina(dados, tarefa);
+      nomes.set(normalizar(nome), nome);
+    }
+    return [...nomes].sort(([, a], [, b]) => a.localeCompare(b, 'pt-BR'));
+  }, [dados]);
+  const selecionada = disciplinas.some(([chave]) => chave === disciplina) ? disciplina : '';
+  const consulta = normalizar(busca);
+  const daDisciplina = selecionada ? assuntos.filter((assunto) => normalizar(assunto.disciplina) === selecionada) : assuntos;
+  const filtrados = daDisciplina.filter((assunto) => normalizar(assunto.nome).includes(consulta));
+  const mensagemVazia = daDisciplina.length ? 'Nenhum assunto corresponde ao filtro.'
+    : selecionada ? 'Sem questões registradas para esta disciplina no período.' : 'Sem questões registradas neste período.';
+
+  return (
+    <section className="analytics-painel" aria-labelledby="analytics-assuntos">
+      <header className="analytics-assuntos-cab">
+        <h2 id="analytics-assuntos" className="sub">Acerto por assunto</h2>
+        <div className="analytics-assuntos-filtros">
+          <label className="analytics-dia analytics-assuntos-filtro">
+            Disciplina
+            <select className="campo campo-largo" value={selecionada} onChange={(e) => setDisciplina(e.target.value)}>
+              <option value="">Todas as disciplinas</option>
+              {disciplinas.map(([chave, nome]) => <option key={chave} value={chave}>{nome}</option>)}
+            </select>
+          </label>
+          <label className="analytics-dia analytics-assuntos-filtro">
+            Filtrar por assunto
+            <input type="search" className="campo campo-largo" value={busca} onChange={(e) => setBusca(e.target.value)} />
+          </label>
+        </div>
+      </header>
+      {filtrados.length === 0 ? (
+        <p className="vazio" role="status">{mensagemVazia}</p>
+      ) : (
+        <ul className="analytics-assuntos-lista">
+          {filtrados.map((assunto) => {
+            const p = assunto.questoesComResultado ? pct(assunto.acertos, assunto.questoesComResultado) : null;
+            const semResultado = assunto.questoes - assunto.questoesComResultado;
+            return (
+              <li className="analytics-assunto" key={assunto.chave}>
+                <div className="analytics-assunto-nome">
+                  <strong>{assunto.nome}</strong>
+                  <span className="muted">{assunto.disciplina}</span>
+                </div>
+                <div className="analytics-progresso" aria-hidden="true">
+                  {p !== null && <span style={{ width: `${p}%`, background: p >= 70 ? 'var(--mark)' : 'var(--chart)' }} />}
+                </div>
+                <div className="analytics-assunto-resultado mono">
+                  {p !== null && <strong>{p}%</strong>}
+                  {p !== null && <span>{assunto.acertos} {assunto.acertos === 1 ? 'acerto' : 'acertos'}</span>}
+                  <span>{assunto.questoes} {assunto.questoes === 1 ? 'questão' : 'questões'}</span>
+                  {semResultado > 0 && <span className="muted">{semResultado} sem resultado</span>}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
     </section>
   );
@@ -252,6 +321,7 @@ export function Analytics() {
             )}
           </div>
         )}
+        <AcertoPorAssunto dados={d} tarefas={tarefas} />
       </div>
     </Shell>
   );
