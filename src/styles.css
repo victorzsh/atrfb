@@ -339,6 +339,11 @@ h2.sub { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .semana-dia-estado { display: flex; align-items: center; gap: 7px; font-size: 11px; }
 .semana-dia-estado .q { width: 10px; height: 10px; flex: 0 0 10px; }
 .semana-dia-desempenho { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; font-size: 11px; }
+.semana-dia-historico { font-size: 13px; line-height: 1.45; }
+.semana-dia-historico summary { cursor: pointer; }
+.semana-dia-historico .mono { font-size: 11px; }
+.semana-dia-historico-registros { list-style: none; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 1px solid var(--line); }
+.semana-dia-historico-registros li { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 4px 0; }
 @media (max-width: 720px) {
   .semana-resumo .numerao { font-size: clamp(36px, 12vw, 72px); }
   .semana-vistas { flex-wrap: wrap; max-width: 100%; }

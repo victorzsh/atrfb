@@ -35,48 +35,91 @@ function assuntoDaTarefa(tarefa: Tarefa): { nome: string; referencia?: string } 
   return { nome: limparTitulo(semInstrucao) };
 }
 
-interface DesempenhoAssunto {
+interface Assunto {
   chave: string;
   nome: string;
   disciplina: string;
+}
+
+interface DesempenhoAssunto extends Assunto {
   questoes: number;
   questoesComResultado: number;
   acertos: number;
 }
 
-export function desempenhoPorAssunto(dados: Dados, tarefasDoPeriodo: Tarefa[]): DesempenhoAssunto[] {
+export interface HistoricoAssunto extends DesempenhoAssunto {
+  registros: { tarefa: Tarefa; questoes: number; acertos: number | null }[];
+}
+
+function assuntosDasTarefas(dados: Dados) {
+  const tarefas = dados.tarefas.map((tarefa) => {
+    const disciplina = nomeDisciplina(dados, tarefa);
+    return { tarefa, disciplina, disc: normalizar(disciplina), ...assuntoDaTarefa(tarefa) };
+  });
   const titulos = new Map<string, string | null>();
-  for (const tarefa of dados.tarefas) {
-    const { referencia, nome } = assuntoDaTarefa(tarefa);
+  for (const { disc, referencia, nome } of tarefas) {
     if (!referencia || !nome) continue;
-    const chave = `${normalizar(nomeDisciplina(dados, tarefa))}:${referencia}`;
+    const chave = `${disc}:${referencia}`;
     const anterior = titulos.get(chave);
     // Um número de aula só identifica o assunto quando há um único título associado a ele.
     if (anterior === undefined) titulos.set(chave, nome);
     else if (anterior !== null && normalizar(anterior) !== normalizar(nome)) titulos.set(chave, null);
   }
 
-  const porAssunto = new Map<string, DesempenhoAssunto>();
-  for (const tarefa of tarefasDoPeriodo) {
-    const questoes = tarefa.questoes ?? 0;
-    if (questoes <= 0) continue;
-    const disciplina = nomeDisciplina(dados, tarefa);
-    const disc = normalizar(disciplina);
-    const { referencia, nome } = assuntoDaTarefa(tarefa);
-    const assunto = nome || (referencia ? titulos.get(`${disc}:${referencia}`) ?? referencia : '');
-    const chave = `${disc}:${normalizar(assunto)}`;
-    const total = porAssunto.get(chave) ?? {
-      chave, nome: assunto || 'Sem assunto identificado', disciplina, questoes: 0, questoesComResultado: 0, acertos: 0,
-    };
-    total.questoes += questoes;
-    if (tarefa.acertos != null && tarefa.acertos >= 0 && tarefa.acertos <= questoes) {
-      total.questoesComResultado += questoes;
-      total.acertos += tarefa.acertos;
+  const assuntos = new Map<string, Assunto>();
+  for (const { tarefa, disc, disciplina, referencia, nome } of tarefas) {
+    let titulo = nome || (referencia ? titulos.get(`${disc}:${referencia}`) ?? referencia : '');
+    if (disc === 'DIREITO CONSTITUCIONAL' && /^(?:DIREITOS E GARANTIAS FUNDAMENTAIS )?DIREITOS? SOCIA(?:L|IS)$/.test(normalizar(titulo))) {
+      titulo = 'Direitos Sociais';
     }
-    porAssunto.set(chave, total);
+    assuntos.set(tarefa.key, { chave: `${disc}:${normalizar(titulo)}`, nome: titulo, disciplina });
+  }
+  return assuntos;
+}
+
+function historicoVazio(assunto: Assunto): HistoricoAssunto {
+  return { ...assunto, questoes: 0, questoesComResultado: 0, acertos: 0, registros: [] };
+}
+
+function agruparQuestoes(assuntos: Map<string, Assunto>, tarefas: readonly Tarefa[]) {
+  const porAssunto = new Map<string, HistoricoAssunto>();
+  for (const tarefa of tarefas) {
+    const questoes = tarefa.questoes ?? 0;
+    const assunto = assuntos.get(tarefa.key);
+    if (questoes <= 0 || !assunto) continue;
+    const total = porAssunto.get(assunto.chave) ?? historicoVazio(assunto);
+    const acertos = tarefa.acertos != null && tarefa.acertos >= 0 && tarefa.acertos <= questoes ? tarefa.acertos : null;
+    total.registros.push({ tarefa, questoes, acertos });
+    total.questoes += questoes;
+    if (acertos !== null) {
+      total.questoesComResultado += questoes;
+      total.acertos += acertos;
+    }
+    porAssunto.set(assunto.chave, total);
+  }
+  return porAssunto;
+}
+
+export function desempenhoPorAssunto(dados: Dados, tarefasDoPeriodo: Tarefa[]): DesempenhoAssunto[] {
+  const porAssunto = agruparQuestoes(assuntosDasTarefas(dados), tarefasDoPeriodo);
+  return [...porAssunto.values()]
+    .map(({ registros, nome, ...total }) => ({ ...total, nome: nome || 'Sem assunto identificado' }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.disciplina.localeCompare(b.disciplina, 'pt-BR'));
+}
+
+export function historicoPorTarefa(dados: Dados): Map<string, HistoricoAssunto> {
+  const assuntos = assuntosDasTarefas(dados);
+  const concluidas = dados.tarefas.filter((tarefa) => tarefa.feita);
+  const historicos = agruparQuestoes(assuntos, concluidas);
+  for (const historico of historicos.values()) {
+    historico.registros.sort((a, b) => (b.tarefa.data ?? '').localeCompare(a.tarefa.data ?? ''));
   }
 
-  return [...porAssunto.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR') || a.disciplina.localeCompare(b.disciplina, 'pt-BR'));
+  const porTarefa = new Map<string, HistoricoAssunto>();
+  for (const [chave, assunto] of assuntos) {
+    if (assunto.nome) porTarefa.set(chave, historicos.get(assunto.chave) ?? historicoVazio(assunto));
+  }
+  return porTarefa;
 }
 
 export function medirAnalytics(dados: Dados, janela: JanelaAnalytics, hoje: string, deslocamento = 0) {

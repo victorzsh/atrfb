@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { historicoPorTarefa, type HistoricoAssunto } from '../data/analytics';
 import type { Dados, Tarefa } from '../data/model';
 import { useLoja } from '../data/store';
 import {
@@ -52,12 +53,48 @@ function classeBloco(c: Ctx, t: TarefaNoDia, atual?: string) {
 
 const DATA_DIA = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 
+function HistoricoQuestoes({ historico }: { historico: HistoricoAssunto }) {
+  const { nome, questoes, questoesComResultado, acertos, registros } = historico;
+  const semResultado = questoes - questoesComResultado;
+  const titulo = <strong>Histórico de {nome}</strong>;
+
+  if (!registros.length) {
+    return <p className="semana-dia-historico muted">{titulo} · 0 questões registradas</p>;
+  }
+
+  return (
+    <details className="semana-dia-historico">
+      <summary>
+        {titulo} · <span className="mono">
+          {questoes} {questoes === 1 ? 'questão' : 'questões'}
+          {questoesComResultado > 0 && ` · ${acertos} ${acertos === 1 ? 'acerto' : 'acertos'} · ${pct(acertos, questoesComResultado)}% de acerto`}
+          {semResultado > 0 && ` · ${semResultado} sem resultado`}
+        </span>
+      </summary>
+      <ul className="semana-dia-historico-registros">
+        {registros.map(({ tarefa, questoes, acertos }) => (
+          <li key={tarefa.key}>
+            <span>
+              {tarefa.data ? <time dateTime={tarefa.data}>{dataCurta(tarefa.data)} {deIso(tarefa.data).getFullYear()}</time> : 'Sem data registrada'}
+              {' · '}<a href={link('ciclo/' + tarefa.key)}>{rotulo(tarefa)} · {nomeTipo(tarefa)}</a>
+            </span>
+            <span className="mono">
+              {questoes} {questoes === 1 ? 'questão' : 'questões'} · {acertos === null ? 'acertos não informados' : `${acertos} ${acertos === 1 ? 'acerto' : 'acertos'}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export function VistaDia({ c, dias, indice, escolher }: {
   c: Ctx; dias: Map<string, TarefaNoDia[]>; indice: number; escolher: (i: number) => void;
 }) {
   const { d, h } = c;
   const dia = somarDias(c.inicio, indice);
   const tarefas = dias.get(dia) ?? [];
+  const historicos = useMemo(() => historicoPorTarefa(d), [d]);
   const atual = d.sessao?.tarefaKey;
   const estudado = tarefas.reduce((soma, t) => soma + (t.feita ? t.chEfetivaMin ?? 0 : 0), 0);
   const pendenteMin = tarefas.reduce((soma, t) => soma + (t.feita ? 0 : t.chMin), 0);
@@ -101,6 +138,7 @@ export function VistaDia({ c, dias, indice, escolher }: {
             const questoes = t.questoes ?? 0;
             const acertos = t.acertos ?? null;
             const erros = questoes - (acertos ?? 0);
+            const historico = historicos.get(t.key);
             return (
               <li key={chaveBloco(t)} className={`lista-linha semana-dia-item${!t.feita && c.sel === t.key ? ' sel' : ''}`}>
                 <div className="semana-dia-tempo mono">
@@ -129,6 +167,7 @@ export function VistaDia({ c, dias, indice, escolher }: {
                       ) : <span className="muted">Acertos não informados</span>}
                     </div>
                   )}
+                  {historico && <HistoricoQuestoes historico={historico} />}
                 </div>
                 {!t.feita && (
                   <button type="button" className="btn btn-linha btn-peq semana-dia-mover" {...c.arrastavel(t, dia)}

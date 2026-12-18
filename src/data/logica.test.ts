@@ -1,5 +1,5 @@
 import type { Dados, Tarefa } from './model';
-import { desempenhoPorAssunto, medirAnalytics, sessoesNoDia } from './analytics';
+import { desempenhoPorAssunto, historicoPorTarefa, medirAnalytics, sessoesNoDia } from './analytics';
 import { aPlanejar, atrasada, colocar, domingoDaSemana, encaixar, estudosDaSessao, gruposDeTrilha, guardarSessao, hoje, horarios, juntar, minutosPorDia, nomeTipo, ordenadas, pendentes, plano, replanejar, restanteMin, revisoesDe, simularFolgas, somarDias, teoriaRevisada, tipoTarefa, trilhasNovas, ultimoDiaDe } from './logica';
 
 function tarefa(n: number, extra: Partial<Tarefa> = {}): Tarefa {
@@ -106,6 +106,34 @@ describe('acertos por assunto', () => {
       { nome: 'Atos administrativos', questoes: 20, acertos: 15 },
       { nome: 'conceito de tributos', questoes: 10, acertos: 8 },
     ]);
+  });
+
+  it('mostra o histórico do assunto em uma tarefa planejada, contando só os resultados dela por disciplina', () => {
+    const disciplina = 'DIREITO CONSTITUCIONAL';
+    const mentoria = { semana: h, tipo: 'exercicio' as const };
+    const planejada = tarefa(1, { disciplina, mentoria, plano: h, descricao: 'Direitos e Garantias Fundamentais - Direito Social' });
+    const antiga = concluida(2, 'Revisão do Capítulo “Direitos Sociais”.', 20, 15, {
+      disciplina, data: '2025-11-12', estudos: [
+        { dia: '2025-11-10', hora: null, min: 20 },
+        { dia: '2025-11-12', hora: null, min: 25 },
+      ],
+    });
+    const recente = concluida(3, 'Direito Social', 5, 0, { disciplina, mentoria, data: '2026-01-02' });
+    const semData = concluida(4, 'Direitos Sociais', 5, null, { disciplina, mentoria, data: null });
+    const d = dados([
+      planejada, antiga, recente, semData,
+      concluida(5, 'Direitos e Garantias Fundamentais', 40, 39, { disciplina, mentoria }),
+      concluida(6, 'Direito Social', 40, 39, { disciplina: 'Outra disciplina', mentoria }),
+      tarefa(7, { disciplina, mentoria, descricao: 'Direitos Sociais', questoes: 40, acertos: 39 }),
+      tarefa(8, { disciplina, mentoria, descricao: 'Nacionalidade' }),
+      tarefa(9, { disciplina, num: null, descricao: 'Revisão das questões erradas da Trilha.' }),
+    ]);
+    const historicos = historicoPorTarefa(d);
+    const sociais = historicos.get(planejada.key);
+    expect(sociais).toMatchObject({ nome: 'Direitos Sociais', questoes: 30, acertos: 15, questoesComResultado: 25 });
+    expect(sociais?.registros.map(({ tarefa }) => tarefa.key)).toEqual([recente.key, antiga.key, semData.key]);
+    expect(historicos.get('1:8')).toMatchObject({ questoes: 0, registros: [] });
+    expect(historicos.has('1:9')).toBe(false);
   });
 });
 
